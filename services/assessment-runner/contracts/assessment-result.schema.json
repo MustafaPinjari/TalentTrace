@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://talenttrace.dev/contracts/assessment-result.v1.json",
+  "title": "AssessmentResultEnvelope",
+  "description": "Proposed callback payload returned by assessment-runner to core-api after an isolated run completes.",
+  "type": "object",
+  "required": [
+    "job_id",
+    "submission_id",
+    "status",
+    "duration_ms",
+    "tests_total",
+    "tests_passed",
+    "completed_at"
+  ],
+  "properties": {
+    "job_id": { "type": "string", "format": "uuid" },
+    "submission_id": { "type": "string", "format": "uuid" },
+    "status": {
+      "type": "string",
+      "enum": ["passed", "failed", "timed_out", "memory_exceeded", "runner_error"]
+    },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "tests_total": { "type": "integer", "minimum": 0 },
+    "tests_passed": { "type": "integer", "minimum": 0 },
+    "tests_failed": { "type": "integer", "minimum": 0 },
+    "sanitized_summary": { "type": "string", "maxLength": 8192 },
+    "completed_at": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}
