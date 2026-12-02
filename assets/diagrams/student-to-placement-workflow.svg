@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="Complete Student-to-Placement Workflow">
+  <defs>
+    <marker id="arr-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#F97316"/>
+    </marker>
+    <marker id="arr-v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8B5CF6"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="420" fill="#0D1117"/>
+  <text x="48" y="46" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#F8FAFC">End-to-End Student-to-Placement Workflow</text>
+  <text x="48" y="70" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" fill="#94A3B8">Tracing how raw student artifacts become verified competencies, targeted growth plans, and human-approved placement outcomes</text>
+
+  <!-- Row 1: Steps 1 to 4 -->
+  <g font-family="Inter, Segoe UI, Arial, sans-serif">
+    <!-- 1 -->
+    <rect x="48" y="106" width="246" height="112" rx="8" fill="#161E2E" stroke="#F97316" stroke-width="1.8"/>
+    <text x="64" y="130" font-size="11" font-weight="700" fill="#F97316">01 · EVIDENCE INGESTION</text>
+    <text x="64" y="152" font-size="14" font-weight="700" fill="#F8FAFC">Student Submits Proof</text>
+    <text x="64" y="174" font-size="12" fill="#CBD5E1">Repositories, projects,</text>
+    <text x="64" y="192" font-size="12" fill="#CBD5E1">internships &amp; certificates</text>
+
+    <line x1="294" y1="162" x2="330" y2="162" stroke="#F97316" stroke-width="2" marker-end="url(#arr-o)"/>
+
+    <!-- 2 -->
+    <rect x="334" y="106" width="246" height="112" rx="8" fill="#161E2E" stroke="#8B5CF6" stroke-width="1.8"/>
+    <text x="350" y="130" font-size="11" font-weight="700" fill="#A78BFA">02 · AI EVIDENCE ANALYSIS</text>
+    <text x="350" y="152" font-size="14" font-weight="700" fill="#F8FAFC">Evidence &amp; Verification</text>
+    <text x="350" y="174" font-size="12" fill="#CBD5E1">LangGraph extracts signals,</text>
+    <text x="350" y="192" font-size="12" fill="#CBD5E1">flags inconsistencies &amp; scores</text>
+
+    <line x1="580" y1="162" x2="616" y2="162" stroke="#8B5CF6" stroke-width="2" marker-end="url(#arr-v)"/>
+
+    <!-- 3 -->
+    <rect x="620" y="106" width="246" height="112" rx="8" fill="#161E2E" stroke="#8B5CF6" stroke-width="1.8"/>
+    <text x="636" y="130" font-size="11" font-weight="700" fill="#A78BFA">03 · SKILL-GAP &amp; LEARNING</text>
+    <text x="636" y="152" font-size="14" font-weight="700" fill="#F8FAFC">Gap Map &amp; Learning Path</text>
+    <text x="636" y="174" font-size="12" fill="#CBD5E1">Compares profile vs role</text>
+    <text x="636" y="192" font-size="12" fill="#CBD5E1">benchmarks; plans upskilling</text>
+
+    <line x1="866" y1="162" x2="902" y2="162" stroke="#F97316" stroke-width="2" marker-end="url(#arr-o)"/>
+
+    <!-- 4 -->
+    <rect x="906" y="106" width="246" height="112" rx="8" fill="#161E2E" stroke="#F97316" stroke-width="1.8" stroke-dasharray="5 3"/>
+    <text x="922" y="130" font-size="11" font-weight="700" fill="#F97316">04 · PRACTICAL ASSESSMENT</text>
+    <text x="922" y="152" font-size="14" font-weight="700" fill="#F8FAFC">Sandbox Verification</text>
+    <text x="922" y="174" font-size="12" fill="#CBD5E1">Isolated coding/lab checks</text>
+    <text x="922" y="192" font-size="12" fill="#94A3B8">(Planned: assessment-runner)</text>
+  </g>
+
+  <!-- Connector down from Step 4 to Row 2 -->
+  <path d="M 1029 218 L 1029 252 L 1029 266" fill="none" stroke="#F97316" stroke-width="2" marker-end="url(#arr-o)"/>
+
+  <!-- Row 2: Steps 5 to 8 (right to left or left to right? Left to right is easier to read; let's route cleanly!) -->
+  <path d="M 1029 218 L 1029 242 L 171 242 L 171 266" fill="none" stroke="#8B5CF6" stroke-width="2" marker-end="url(#arr-v)"/>
+
+  <g font-family="Inter, Segoe UI, Arial, sans-serif">
+    <!-- 5 -->
+    <rect x="48" y="270" width="246" height="112" rx="8" fill="#161E2E" stroke="#8B5CF6" stroke-width="1.8"/>
+    <text x="64" y="294" font-size="11" font-weight="700" fill="#A78BFA">05 · DRIVE MATCHING</text>
+    <text x="64" y="316" font-size="14" font-weight="700" fill="#F8FAFC">Advisory Shortlist</text>
+    <text x="64" y="338" font-size="12" fill="#CBD5E1">Placement Ops Agent matches</text>
+    <text x="64" y="356" font-size="12" fill="#CBD5E1">verified skills to recruiter JDs</text>
+
+    <line x1="294" y1="326" x2="330" y2="326" stroke="#8B5CF6" stroke-width="2" marker-end="url(#arr-v)"/>
+
+    <!-- 6 -->
+    <rect x="334" y="270" width="246" height="112" rx="8" fill="#161E2E" stroke="#F97316" stroke-width="2.2"/>
+    <text x="350" y="294" font-size="11" font-weight="700" fill="#F97316">06 · HUMAN-IN-THE-LOOP</text>
+    <text x="350" y="316" font-size="14" font-weight="700" fill="#F8FAFC">Officer / Faculty Approval</text>
+    <text x="350" y="338" font-size="12" fill="#CBD5E1">Placement cell reviews trace</text>
+    <text x="350" y="356" font-size="12" fill="#CBD5E1">&amp; approves final eligibility</text>
+
+    <line x1="580" y1="326" x2="616" y2="326" stroke="#F97316" stroke-width="2" marker-end="url(#arr-o)"/>
+
+    <!-- 7 -->
+    <rect x="620" y="270" width="246" height="112" rx="8" fill="#161E2E" stroke="#F97316" stroke-width="1.8"/>
+    <text x="636" y="294" font-size="11" font-weight="700" fill="#F97316">07 · RECRUITER COLLAB</text>
+    <text x="636" y="316" font-size="14" font-weight="700" fill="#F8FAFC">Interviews &amp; Offers</text>
+    <text x="636" y="338" font-size="12" fill="#CBD5E1">Recruiters inspect verified</text>
+    <text x="636" y="356" font-size="12" fill="#CBD5E1">capability trace &amp; hire</text>
+
+    <line x1="866" y1="326" x2="902" y2="326" stroke="#8B5CF6" stroke-width="2" marker-end="url(#arr-v)"/>
+
+    <!-- 8 -->
+    <rect x="906" y="270" width="246" height="112" rx="8" fill="#161E2E" stroke="#8B5CF6" stroke-width="1.8"/>
+    <text x="922" y="294" font-size="11" font-weight="700" fill="#A78BFA">08 · AUDIT TRAIL</text>
+    <text x="922" y="316" font-size="14" font-weight="700" fill="#F8FAFC">Tamper-Evident Ledger</text>
+    <text x="922" y="338" font-size="12" fill="#CBD5E1">Immutable log of evidence,</text>
+    <text x="922" y="356" font-size="12" fill="#CBD5E1">AI rationale &amp; approvals</text>
+  </g>
+</svg>

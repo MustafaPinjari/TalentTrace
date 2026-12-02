@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-label="TalentTrace Development Roadmap">
+  <rect width="1200" height="380" fill="#0D1117"/>
+  <text x="48" y="46" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#F8FAFC">TalentTrace Development Roadmap</text>
+  <text x="48" y="70" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" fill="#94A3B8">Phased delivery from verified repository foundation to full multi-tenant placement intelligence</text>
+
+  <!-- Timeline axis -->
+  <line x1="80" y1="114" x2="1120" y2="114" stroke="#334155" stroke-width="3"/>
+
+  <g font-family="Inter, Segoe UI, Arial, sans-serif">
+    <!-- Phase 1 -->
+    <circle cx="176" cy="114" r="10" fill="#F97316"/>
+    <rect x="48" y="142" width="256" height="196" rx="8" fill="#161E2E" stroke="#F97316" stroke-width="2"/>
+    <text x="66" y="168" font-size="11" font-weight="700" fill="#F97316">PHASE 1 · COMPLETED</text>
+    <text x="66" y="192" font-size="15" font-weight="700" fill="#F8FAFC">Monorepo Foundation</text>
+    <text x="66" y="218" font-size="11" fill="#CBD5E1">• Next.js web &amp; Flutter mobile CLI</text>
+    <text x="66" y="236" font-size="11" fill="#CBD5E1">• Django Core API + 8 domain apps</text>
+    <text x="66" y="254" font-size="11" fill="#CBD5E1">• FastAPI + LangGraph scaffold</text>
+    <text x="66" y="272" font-size="11" fill="#CBD5E1">• Architecture, DB &amp; security docs</text>
+    <text x="66" y="312" font-size="11" font-weight="600" fill="#F97316">Status: Active Baseline</text>
+
+    <!-- Phase 2 -->
+    <circle cx="458" cy="114" r="10" fill="#8B5CF6"/>
+    <rect x="330" y="142" width="256" height="196" rx="8" fill="#161E2E" stroke="#8B5CF6" stroke-width="1.8"/>
+    <text x="348" y="168" font-size="11" font-weight="700" fill="#A78BFA">PHASE 2 · NEXT</text>
+    <text x="348" y="192" font-size="15" font-weight="700" fill="#F8FAFC">Core Domain &amp; Auth</text>
+    <text x="348" y="218" font-size="11" fill="#CBD5E1">• Tenant isolation &amp; RBAC</text>
+    <text x="348" y="236" font-size="11" fill="#CBD5E1">• Student profiles &amp; evidence APIs</text>
+    <text x="348" y="254" font-size="11" fill="#CBD5E1">• Hash-chained audit event writer</text>
+    <text x="348" y="272" font-size="11" fill="#CBD5E1">• OpenAPI contracts in packages/</text>
+    <text x="348" y="312" font-size="11" font-weight="600" fill="#A78BFA">Status: Planned</text>
+
+    <!-- Phase 3 -->
+    <circle cx="740" cy="114" r="10" fill="#8B5CF6"/>
+    <rect x="612" y="142" width="256" height="196" rx="8" fill="#161E2E" stroke="#8B5CF6" stroke-width="1.5" stroke-dasharray="5 3"/>
+    <text x="630" y="168" font-size="11" font-weight="700" fill="#A78BFA">PHASE 3 · PLANNED</text>
+    <text x="630" y="192" font-size="15" font-weight="700" fill="#F8FAFC">Agentic Intelligence</text>
+    <text x="630" y="218" font-size="11" fill="#CBD5E1">• LangGraph evidence verification</text>
+    <text x="630" y="236" font-size="11" fill="#CBD5E1">• Industry skill-gap analyzer</text>
+    <text x="630" y="254" font-size="11" fill="#CBD5E1">• Personalized learning paths</text>
+    <text x="630" y="272" font-size="11" fill="#CBD5E1">• Human-approved drive shortlists</text>
+    <text x="630" y="312" font-size="11" font-weight="600" fill="#94A3B8">Status: Planned</text>
+
+    <!-- Phase 4 -->
+    <circle cx="1022" cy="114" r="10" fill="#475569"/>
+    <rect x="894" y="142" width="258" height="196" rx="8" fill="#131823" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 3"/>
+    <text x="912" y="168" font-size="11" font-weight="700" fill="#94A3B8">PHASE 4 · FUTURE</text>
+    <text x="912" y="192" font-size="15" font-weight="700" fill="#F8FAFC">Sandboxed Execution</text>
+    <text x="912" y="218" font-size="11" fill="#CBD5E1">• Isolated assessment runner</text>
+    <text x="912" y="236" font-size="11" fill="#CBD5E1">• RabbitMQ async event workers</text>
+    <text x="912" y="254" font-size="11" fill="#CBD5E1">• Full mobile &amp; recruiter flows</text>
+    <text x="912" y="272" font-size="11" fill="#CBD5E1">• Institutional analytics &amp; exports</text>
+    <text x="912" y="312" font-size="11" font-weight="600" fill="#94A3B8">Status: Proposed</text>
+  </g>
+</svg>
