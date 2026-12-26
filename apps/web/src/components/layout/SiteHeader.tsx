@@ -2,50 +2,51 @@ import Link from "next/link";
 
 const NAV_ITEMS = [
   { href: "#purpose", label: "Purpose" },
-  { href: "#users", label: "User Groups" },
+  { href: "#users", label: "Stakeholders" },
   { href: "#workflow", label: "Workflow" },
   { href: "#architecture", label: "Architecture" },
 ] as const;
 
 export function SiteHeader() {
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0D1117]/95 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+    <header className="sticky top-0 z-30 border-b border-[rgba(238,240,245,0.08)] bg-[#0b0d14]/95 backdrop-blur-sm">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6 sm:px-8">
         <Link
           href="/"
-          className="flex items-center gap-3 text-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-md"
+          className="flex items-center gap-2.5 rounded-md text-[#eef0f5] transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f97316]"
         >
           <span
             aria-hidden="true"
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-violet-500/60 bg-[#131B29] text-sm font-bold text-orange-400"
+            className="flex h-7 w-7 items-center justify-center rounded-md border border-[rgba(238,240,245,0.12)] bg-[#11141c]"
           >
-            TT
+            <span className="h-2 w-2 rounded-full bg-[#f97316]" />
           </span>
-          <span className="flex flex-col">
-            <span className="text-base font-semibold tracking-tight text-slate-50">
-              TalentTrace
-            </span>
-            <span className="text-xs text-slate-400">
-              Quasar 5.0 · PS03 · Team Chaos
-            </span>
+          <span className="text-[17px] font-semibold leading-none tracking-[-0.01em] text-[#eef0f5]">
+            TalentTrace
           </span>
         </Link>
 
-        <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-6">
+        <nav
+          aria-label="Primary navigation"
+          className="hidden items-center gap-6 md:flex"
+        >
           {NAV_ITEMS.map((item) => (
             <a
               key={item.href}
               href={item.href}
-              className="text-sm font-medium text-slate-300 transition-colors hover:text-orange-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded"
+              className="rounded text-[14px] font-normal text-[#a3a9b8] transition-colors duration-150 hover:text-[#eef0f5] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f97316]"
             >
               {item.label}
             </a>
           ))}
         </nav>
 
-        <span className="inline-flex items-center rounded-md border border-slate-700 bg-[#131B29] px-3 py-1.5 text-xs font-medium text-slate-300">
-          Repository Initialized
-        </span>
+        <a
+          href="#workflow"
+          className="inline-flex h-9 items-center justify-center rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#1a1e28] px-4 text-[13px] font-medium text-[#eef0f5] transition-colors duration-150 hover:bg-[#222734] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f97316]"
+        >
+          View workflow
+        </a>
       </div>
     </header>
   );

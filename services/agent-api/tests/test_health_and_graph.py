@@ -37,6 +37,42 @@ class AgentApiSmokeTests(unittest.TestCase):
             "human_placement_officer",
         )
 
+    def test_analyze_evidence_and_skill_gap_endpoints(self) -> None:
+        ev_res = self.client.post(
+            "/api/v1/orchestration/analyze-evidence",
+            json={
+                "tenant_id": "demo-tenant",
+                "student_id": "demo-student",
+                "title": "Django PostgreSQL Audit API",
+                "kind": "repository",
+                "source_url": "https://github.com/example/repo",
+                "summary": "Built tenant-isolated endpoints with PostgreSQL and Python testing.",
+                "claimed_skills": ["Django"],
+            },
+        )
+        self.assertEqual(ev_res.status_code, 200)
+        ev_data = ev_res.json()
+        self.assertTrue(ev_data["requires_human_approval"])
+        self.assertIn("PostgreSQL", ev_data["detected_signals"])
+
+        gap_res = self.client.post(
+            "/api/v1/orchestration/skill-gap",
+            json={
+                "tenant_id": "demo-tenant",
+                "student_id": "demo-student",
+                "target_role": "Backend Engineer",
+                "required_skills": ["Python", "Django", "System Design"],
+                "student_skills": [
+                    {"skill_name": "Python", "verification_state": "verified", "confidence_score": 90}
+                ],
+            },
+        )
+        self.assertEqual(gap_res.status_code, 200)
+        gap_data = gap_res.json()
+        self.assertEqual(gap_data["matched_skills"], ["Python"])
+        self.assertEqual(gap_data["missing_skills"], ["Django", "System Design"])
+        self.assertTrue(gap_data["requires_human_approval"])
+
     def test_compiled_langgraph_invokes_with_human_approval_guard(self) -> None:
         result = orchestrator_graph.invoke(
             {

@@ -77,17 +77,26 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-DEFAULT_DB_URL = (
-    f"postgres://{env('POSTGRES_USER', default='talenttrace')}:"
-    f"{env('POSTGRES_PASSWORD', default='talenttrace')}@"
-    f"{env('POSTGRES_HOST', default='localhost')}:"
-    f"{env('POSTGRES_PORT', default='5432')}/"
-    f"{env('POSTGRES_DB', default='talenttrace_dev')}"
-)
-
-DATABASES = {
-    "default": env.db("DATABASE_URL", default=DEFAULT_DB_URL),
-}
+# PostgreSQL 16 (local native installation) configured via environment variables.
+if env("DATABASE_URL", default=""):
+    DATABASES = {
+        "default": env.db("DATABASE_URL"),
+    }
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": env("POSTGRES_DB", default="talenttrace_dev"),
+            "USER": env("POSTGRES_USER", default="talenttrace"),
+            "PASSWORD": env("POSTGRES_PASSWORD", default="replace-with-local-password"),
+            "HOST": env("POSTGRES_HOST", default="localhost"),
+            "PORT": env("POSTGRES_PORT", default="5432"),
+            "CONN_MAX_AGE": 60,
+            "OPTIONS": {
+                "connect_timeout": 5,
+            },
+        }
+    }
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -115,8 +124,20 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
+CORS_ALLOW_CREDENTIALS = True
+CSRF_TRUSTED_ORIGINS = env.list(
+    "CSRF_TRUSTED_ORIGINS",
+    default=["http://localhost:3000", "http://127.0.0.1:3000"],
+)
+AGENT_API_BASE_URL = env("AGENT_API_BASE_URL", default="http://127.0.0.1:8001")
 
 REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.SessionAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
@@ -132,4 +153,10 @@ SPECTACULAR_SETTINGS = {
     ),
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "MembershipStatusEnum": "tenants.models.MembershipStatus.choices",
+        "AttemptStatusEnum": "assessments.models.AttemptStatus.choices",
+        "DriveStatusEnum": "placements.models.DriveStatus.choices",
+        "SkillProficiencyEnum": "competencies.models.SkillProficiency.choices",
+    },
 }

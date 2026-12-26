@@ -1,13 +1,16 @@
 # Recruiter Collaboration Module
 
-> **Status:** Web `features/recruiter` folder scaffolded (**In progress**); recruiter drive portals and dossier views are **Planned**.
+> **Status:**
+> - Tenant-level recruiter membership scoping (`IsScopedRecruiterOrInstitutionStaff` and `/api/v1/tenants/institutions/<uuid:institution_id>/directory/`): `IMPLEMENTED_AND_TESTED` (SQLite test DB).
+> - Web `apps/web/src/features/recruiter/` and domain workflows (job posting, consented dossier review, interview round tracking): `SCAFFOLDED` / `PLANNED`.
 
 ## Scope
 
-- Web folder: `apps/web/src/features/recruiter`
-- Core backend models: `placements` + `tenants` + `competencies` (**Planned**)
+- Core tenant RBAC: `services/core-api/tenants/permissions.py` (`IMPLEMENTED_AND_TESTED`)
+- Web folder: `apps/web/src/features/recruiter` (`SCAFFOLDED`)
+- Core domain models: `placements` + `competencies` (`PLANNED`)
 
-## Planned Capabilities
+## Planned Capabilities (`PLANNED`)
 
 - Publish structured job descriptions and competency rubrics for campus drives.
 - Review consented, verified student competency dossiers rather than unverified self-declared resumes.

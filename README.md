@@ -11,9 +11,10 @@
 
 ## 1. Project Introduction
 
-**TalentTrace** is a multi-tenant campus placement intelligence and competency verification platform. Rather than trusting unverified, self-declared resumes, TalentTrace connects student project evidence, AI-assisted skill extraction, industry skill-gap analysis, personalized learning paths, practical competency assessments, recruiter collaboration, human-approved placement decisions, and tamper-evident audit records in one governed monorepo.
+**TalentTrace** is a multi-tenant campus placement intelligence and competency verification platform. Rather than trusting unverified, self-declared resumes, TalentTrace is designed to connect student project evidence, AI-assisted skill extraction, industry skill-gap analysis, personalized learning paths, practical competency assessments, recruiter collaboration, human-approved placement decisions, and tamper-evident audit records in one governed monorepo.
 
-> **Repository Status Note:** This repository is an initialized, runnable multi-application foundation. Each capability below is explicitly labeled as **Implemented**, **In progress**, **Planned**, or **Proposed architecture**.
+> **Authoritative Implementation Status:** See [`docs/IMPLEMENTATION_STATUS.md`](./docs/IMPLEMENTATION_STATUS.md).  
+> Currently, **Phase 2.1 (Database and Identity Foundation)** is `IMPLEMENTED_AND_TESTED` in `services/core-api` (`accounts` and `tenants` tested with 14 passing tests on SQLite test settings; local PostgreSQL 16 integration is `IMPLEMENTED_NOT_FULLY_VERIFIED` pending host role/DB creation). All other domain modules, frontends, and `services/agent-api` are `SCAFFOLDED`, `DOCUMENTED_NOT_IMPLEMENTED`, or `PLANNED`.
 
 ---
 
@@ -32,10 +33,11 @@ Campus placement ecosystems suffer from three structural gaps:
 ## 3. Proposed Solution
 
 TalentTrace bridges claimed skills and demonstrated capabilities through a governed, multi-service architecture:
-- **Evidence-Backed Competency Profiles:** Students attach repositories, projects, internships, and certificates to verifiable skill records (**In progress — scaffolded**).
-- **Coordinated Agentic Intelligence:** A single FastAPI + LangGraph state graph coordinates six specialized nodes for evidence analysis, industry benchmarking, competency verification, learning paths, placement operations, and governance (**Implemented as graph scaffold; LLM domain pipelines Planned**).
-- **Human-in-the-Loop Placement Authority:** AI agents only produce advisory rankings and rationales. Final student eligibility and placement approvals belong exclusively to authorized human placement officers (**Implemented as architectural guardrail**).
-- **Tamper-Evident Institutional Governance:** Multi-tenant isolation and hash-chained audit logs preserve institutional trust (**Planned**).
+- **Multi-Tenant Identity & RBAC Foundation (`IMPLEMENTED_AND_TESTED`):** Email-first `accounts.User` model, session login/logout/profile APIs, multi-institution `Institution` / `InstitutionMembership` / `InstitutionInvitation` models, server-side tenant resolution, and reusable DRF permissions.
+- **Evidence-Backed Competency Profiles (`SCAFFOLDED` / `PLANNED`):** Students attach repositories, projects, internships, and certificates to verifiable skill records.
+- **Coordinated Agentic Intelligence (`SCAFFOLDED`):** `services/agent-api` compiles a single FastAPI + LangGraph `StateGraph` with six placeholder nodes; LLM reasoning and `core-api` integration are `PLANNED`.
+- **Human-in-the-Loop Placement Authority (`SCAFFOLDED` / `PLANNED`):** `services/agent-api` enforces `requires_human_approval = True` and `final_decision_authority = "human_placement_officer"` in graph state; placement workflows in `placements` are `PLANNED`.
+- **Tamper-Evident Institutional Governance (`SCAFFOLDED` / `PLANNED`):** `audit` app is scaffolded (empty models); append-only cryptographic audit ledger is `PLANNED`.
 
 ![Complete Student-to-Placement Workflow](./assets/diagrams/student-to-placement-workflow.svg)
 
@@ -45,10 +47,10 @@ TalentTrace bridges claimed skills and demonstrated capabilities through a gover
 
 | User Group | Primary Responsibilities & Value |
 |---|---|
-| **Students** | Submit project/certificate evidence, inspect skill-gap analyses, follow personalized learning paths, complete practical assessments, and track placement drives. |
-| **Placement Officers & Faculty** | Review verified evidence trails, validate AI advisory shortlists, and issue authoritative human approvals or overrides. |
-| **Recruiters** | Define structured job skill benchmarks, collaborate on campus drives, and inspect consented, verified student dossiers. |
-| **Institution Administrators** | Manage campus tenant isolation, RBAC policies, consent rules, and tamper-evident audit logs. |
+| **Students** (`student`) | Access own records (`IMPLEMENTED_AND_TESTED` for memberships); submit evidence, view skill gaps, follow learning paths, and complete assessments (`PLANNED`). |
+| **Placement Officers & Faculty** (`tp_officer`) | Institutional read visibility (`IMPLEMENTED_AND_TESTED` for memberships/directory); review verified traces and issue authoritative human eligibility approvals (`PLANNED`). |
+| **Recruiters** (`recruiter`) | Explicitly scoped read access (`IMPLEMENTED_AND_TESTED` for `is_recruiter_visible` directory); publish job benchmarks and review consented dossiers (`PLANNED`). |
+| **Institution Administrators** (`university_admin`) | Manage institutional memberships within verified tenant (`IMPLEMENTED_AND_TESTED`); govern policies and inspect audit logs (`PLANNED`). |
 
 ---
 
@@ -56,20 +58,22 @@ TalentTrace bridges claimed skills and demonstrated capabilities through a gover
 
 | Capability | Status | Location |
 |---|---|---|
-| Responsive Web Portal & Landing Experience | **Implemented** | [`apps/web`](./apps/web) |
-| Mobile Companion Shell (Riverpod, Dio, GoRouter) | **Implemented** | [`apps/mobile`](./apps/mobile) |
-| Custom User Model & 8 Domain Django Apps | **Implemented** | [`services/core-api`](./services/core-api) |
-| FastAPI + 6-Node LangGraph Orchestrator Scaffold | **Implemented** | [`services/agent-api`](./services/agent-api) |
-| Evidence Ingestion & Verification Lifecycle | **Planned** | [`docs/modules/evidence-management.md`](./docs/modules/evidence-management.md) |
-| Industry Skill-Gap Analysis & Learning Paths | **Planned** | [`docs/modules/skill-gap-analysis.md`](./docs/modules/skill-gap-analysis.md) |
-| Practical Assessment Sandbox Runner | **Proposed architecture** | [`services/assessment-runner`](./services/assessment-runner) |
-| Multi-Tenant RBAC & Hash-Chained Audit Ledger | **Planned** | [`docs/database/tenant-isolation.md`](./docs/database/tenant-isolation.md) |
+| Custom Email-First User, Session Auth & Profile API | `IMPLEMENTED_AND_TESTED` | [`services/core-api/accounts`](./services/core-api/accounts) |
+| Multi-Tenant Institutions, Memberships, Scoping & RBAC | `IMPLEMENTED_AND_TESTED` | [`services/core-api/tenants`](./services/core-api/tenants) |
+| PostgreSQL 16 Environment Configuration | `IMPLEMENTED_NOT_FULLY_VERIFIED` | [`services/core-api/config/settings.py`](./services/core-api/config/settings.py) |
+| Web Portal Landing Page & Typed Health Client | `SCAFFOLDED` | [`apps/web`](./apps/web) |
+| Mobile Companion Shell (Flutter, Riverpod, Dio, GoRouter) | `SCAFFOLDED` | [`apps/mobile`](./apps/mobile) |
+| FastAPI + 6-Node LangGraph Topology Scaffold | `SCAFFOLDED` | [`services/agent-api`](./services/agent-api) |
+| Student, Evidence, Competency, Placement, Assessment, Audit Django Apps | `SCAFFOLDED` | [`services/core-api`](./services/core-api) |
+| Practical Assessment Sandbox Runner Contracts | `DOCUMENTED_NOT_IMPLEMENTED` | [`services/assessment-runner`](./services/assessment-runner) |
+| Shared API / Event Contracts | `DOCUMENTED_NOT_IMPLEMENTED` | [`packages/contracts`](./packages/contracts) |
+| Redis, RabbitMQ & Production Security Hardening (JWT, MFA, RLS) | `PLANNED` | [`docs/security/security-overview.md`](./docs/security/security-overview.md) |
 
 ---
 
 ## 6. Complete Architecture
 
-TalentTrace separates presentation clients (`apps/web`, `apps/mobile`), the PostgreSQL system of record (`services/core-api`), advisory AI orchestration (`services/agent-api`), and future isolated execution (`services/assessment-runner`).
+TalentTrace separates presentation clients (`apps/web`, `apps/mobile`), the relational system of record (`services/core-api`), advisory AI orchestration (`services/agent-api`), and planned isolated execution (`services/assessment-runner`).
 
 ![High-Level System Architecture](./assets/architecture/system-architecture.svg)
 
@@ -77,14 +81,15 @@ TalentTrace separates presentation clients (`apps/web`, `apps/mobile`), the Post
 
 ```mermaid
 flowchart LR
-  Web["apps/web (Next.js)"] -->|REST + JWT| Core["services/core-api (Django DRF :8000)"]
-  Mobile["apps/mobile (Flutter)"] -->|Dio REST| Core
-  Core -->|Advisory Orchestration| Agent["services/agent-api (FastAPI + LangGraph :8001)"]
-  Core -.->|Signed Jobs - Planned| Runner["services/assessment-runner"]
-  Core --> PG[("PostgreSQL (Local)")]
+  Web["apps/web (Next.js — SCAFFOLDED)"] -. "API integration (PLANNED)" .-> Core["services/core-api (Django DRF :8000)<br/>accounts/tenants: IMPLEMENTED_AND_TESTED<br/>6 domain apps: SCAFFOLDED"]
+  Mobile["apps/mobile (Flutter — SCAFFOLDED)"] -. "Dio REST (PLANNED)" .-> Core
+  Core -. "Advisory Orchestration (PLANNED)" .-> Agent["services/agent-api (FastAPI + LangGraph :8001 — SCAFFOLDED)"]
+  Core -. "Signed Jobs (DOCUMENTED_NOT_IMPLEMENTED)" .-> Runner["services/assessment-runner"]
+  Core -->|"Configured via env (IMPLEMENTED_NOT_FULLY_VERIFIED)"| PG[("PostgreSQL 16 (Local)")]
 ```
 
 Further architecture documents:
+- [Implementation Status Matrix](./docs/IMPLEMENTATION_STATUS.md)
 - [System Overview](./docs/architecture/system-overview.md)
 - [C4 Context](./docs/architecture/c4-context.md)
 - [Container Architecture](./docs/architecture/container-architecture.md)
@@ -102,8 +107,8 @@ Further architecture documents:
 | **Mobile App** | Flutter 3.47, Dart 3.13, `flutter_riverpod`, `dio`, `go_router` |
 | **Core Backend** | Python, Django 6.1, Django REST Framework, `drf-spectacular`, `django-environ`, `django-cors-headers`, `psycopg[binary]` |
 | **Agentic Service** | Python, FastAPI, Uvicorn, LangGraph, LangChain, Pydantic v2, `pydantic-settings`, `httpx` |
-| **Primary Database** | Locally installed PostgreSQL (no Docker) |
-| **Planned Async / Cache** | Local Redis & RabbitMQ (only when asynchronous workers begin) |
+| **Primary Database** | Locally installed PostgreSQL 16 (no Docker; SQLite test settings in `config/settings_test.py`) |
+| **Planned Async / Cache** | Local Redis & RabbitMQ (`PLANNED`) |
 
 ---
 
@@ -112,17 +117,18 @@ Further architecture documents:
 ```text
 TalentTrace/
 ├── apps/
-│   ├── web/                     # Next.js TypeScript web application
-│   └── mobile/                  # Flutter mobile application
+│   ├── web/                     # Next.js TypeScript web application (SCAFFOLDED)
+│   └── mobile/                  # Flutter mobile application (SCAFFOLDED)
 ├── services/
-│   ├── core-api/                # Django REST Framework system of record
-│   ├── agent-api/               # FastAPI + LangGraph orchestration service
-│   └── assessment-runner/       # Planned isolated practical assessment runner
+│   ├── core-api/                # Django REST Framework (accounts & tenants implemented; 6 apps scaffolded)
+│   ├── agent-api/               # FastAPI + LangGraph orchestration service (SCAFFOLDED)
+│   └── assessment-runner/       # Isolated practical assessment runner (DOCUMENTED_NOT_IMPLEMENTED)
 ├── packages/
-│   └── contracts/               # Shared API and event contracts
+│   └── contracts/               # Shared API and event contracts (DOCUMENTED_NOT_IMPLEMENTED)
 ├── docs/
+│   ├── IMPLEMENTATION_STATUS.md # Authoritative feature & module status matrix
 │   ├── architecture/            # System, C4, container, agentic, event & deployment docs
-│   ├── api/                     # API endpoints and OpenAPI overview
+│   ├── api/                     # Exact implemented & planned API endpoints
 │   ├── database/                # DB overview, ER model, tenant isolation & dictionary
 │   ├── decisions/               # Architecture Decision Records (ADRs)
 │   ├── deployment/              # Deployment notes
@@ -156,16 +162,16 @@ TalentTrace/
 - **Node.js & npm** (`>= 20`)
 - **Flutter SDK** (`>= 3.24`)
 - **Python** (`>= 3.12`)
-- **PostgreSQL** (`>= 15`, running locally on port `5432`)
+- **PostgreSQL** (`>= 15`, configured for PostgreSQL 16 running locally on port `5432`)
 
 ---
 
 ## 10. Local Setup
 
-See the full step-by-step guide in [docs/development/local-setup.md](./docs/development/local-setup.md).
+See the full step-by-step guide in [docs/development/local-setup.md](./docs/development/local-setup.md) and [docs/database/database-overview.md](./docs/database/database-overview.md).
 
 Summary:
-1. Create a local PostgreSQL role (`talenttrace`) and database (`talenttrace_dev`).
+1. Create the local PostgreSQL 16 role (`talenttrace`), database (`talenttrace_dev`), and `public` schema grant.
 2. Create separate virtual environments in `services/core-api/.venv` and `services/agent-api/.venv` and install each service's `requirements.txt`.
 3. Install `apps/web` packages via `npm install` and `apps/mobile` packages via `flutter pub get`.
 4. Copy `.env.example` into local untracked `.env` / `.env.local` files for each service.
@@ -200,24 +206,21 @@ All secrets and service endpoints are loaded from environment variables (never c
 ## 13. API Documentation
 
 - **Core API (`services/core-api`):**
-  - Health: `GET /api/v1/health/`
-  - OpenAPI Schema: `GET /api/schema/`
-  - Swagger UI: `GET /api/docs/`
-  - ReDoc UI: `GET /api/redoc/`
+  - Health & OpenAPI: `GET /api/v1/health/`, `GET /api/schema/`, `GET /api/docs/`, `GET /api/redoc/`
+  - Accounts (`accounts`): `POST /api/v1/accounts/login/`, `POST /api/v1/accounts/logout/`, `GET` / `PATCH /api/v1/accounts/me/`
+  - Tenants (`tenants`): `GET /api/v1/tenants/institutions/`, `GET /api/v1/tenants/institutions/<institution_id>/`, `GET` / `POST /api/v1/tenants/institutions/<institution_id>/memberships/`, `GET` / `PATCH /api/v1/tenants/institutions/<institution_id>/memberships/<membership_id>/`, `GET /api/v1/tenants/institutions/<institution_id>/directory/`, `GET /api/v1/tenants/institutions/<institution_id>/directory/<membership_id>/`
 - **Agent API (`services/agent-api`):**
-  - Health: `GET /health`
-  - Graph Metadata: `GET /api/v1/orchestration/graph`
-  - Swagger UI: `GET /docs`
+  - `GET /health`, `GET /api/v1/orchestration/graph`, `GET /docs`
 
-See [docs/api/README.md](./docs/api/README.md) for details.
+See [docs/api/README.md](./docs/api/README.md) for permissions and request/response details.
 
 ---
 
 ## 14. Database Design
 
-PostgreSQL serves as the single system of record managed exclusively by `services/core-api`, with `accounts.User` configured as `AUTH_USER_MODEL` before initial migrations.
+PostgreSQL 16 is configured in `services/core-api/config/settings.py` (`IMPLEMENTED_NOT_FULLY_VERIFIED` pending host `talenttrace` role provisioning). `accounts.User` (`0001_initial`, `0002_*`) and `tenants` (`Institution`, `InstitutionMembership`, `InstitutionInvitation` in `0001_initial`) are `IMPLEMENTED_AND_TESTED` via SQLite test settings.
 
-![Database ER Diagram](./assets/diagrams/database-er-diagram.svg)
+![Target Full-Platform ER Diagram](./assets/diagrams/database-er-diagram.svg)
 
 Read more:
 - [Database Overview](./docs/database/database-overview.md)
@@ -229,13 +232,7 @@ Read more:
 
 ## 15. Agentic Architecture
 
-`services/agent-api` implements a single LangGraph `StateGraph` (`app/graphs/orchestrator.py`) coordinating six specialized nodes:
-1. **Evidence Intelligence** (`evidence_intelligence.py`)
-2. **Industry Intelligence** (`industry_intelligence.py`)
-3. **Competency Verification** (`competency_verification.py`)
-4. **Learning Path** (`learning_path.py`)
-5. **Placement Operations** (`placement_operations.py`)
-6. **Governance** (`governance.py`)
+`services/agent-api` implements a `SCAFFOLDED` LangGraph `StateGraph` (`app/graphs/orchestrator.py`) coordinating six placeholder node modules (`evidence_intelligence.py`, `industry_intelligence.py`, `competency_verification.py`, `learning_path.py`, `placement_operations.py`, `governance.py`). LLM calls, prompt templates, and `core-api` integration are `PLANNED`.
 
 ![Multi-Agent Architecture](./assets/architecture/multi-agent-architecture.svg)
 
@@ -245,7 +242,7 @@ Read more:
 
 ## 16. Security and Privacy
 
-TalentTrace enforces strict trust boundaries between untrusted client inputs/submissions, advisory AI processing, Core API persistence, and future isolated assessment sandboxes.
+Phase 2.1 implements email normalization, Django password hashing, session authentication, server-side tenant membership verification, SHA-256 invitation token hashing (`token_hash`), and DRF RBAC/cross-tenant permissions. Production controls (JWT, MFA, rate limiting, TLS/CSRF hardening, PostgreSQL RLS, and tamper-evident audit logging) remain `PLANNED`.
 
 ![Security and Trust Boundaries](./assets/diagrams/security-trust-boundaries.svg)
 
@@ -260,12 +257,13 @@ Read the security specifications:
 
 ## 17. Testing
 
-| Service / App | Verification Command |
-|---|---|
-| `apps/web` | `npm run lint && npm run build` |
-| `apps/mobile` | `flutter analyze && flutter test` |
-| `services/core-api` | `python manage.py check` |
-| `services/agent-api` | `python -m unittest discover -s tests -v` |
+| Service / App | Verification Command | Observed Status |
+|---|---|---|
+| `services/core-api` | `python manage.py check` & `python manage.py spectacular --validate --fail-on-warn --settings=config.settings_test` | PASS (`0` errors, `0` warnings) |
+| `services/core-api` | `python manage.py test accounts tenants --settings=config.settings_test -v 2` | `14` tests PASS (SQLite test DB; PostgreSQL integration **pending**) |
+| `services/agent-api` | `python -m unittest discover -s tests -v` | `4` structural tests PASS |
+| `apps/web` | `npm run lint && npm run build` | Verified during repo init |
+| `apps/mobile` | `flutter analyze && flutter test` | Verified during repo init |
 
 See [docs/development/testing-strategy.md](./docs/development/testing-strategy.md).
 

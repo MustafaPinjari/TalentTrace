@@ -1,8 +1,8 @@
 # Assessment Sandbox Security
 
-> **Status:** **Proposed architecture** (specified in `services/assessment-runner/ARCHITECTURE.md` and `contracts/` before any execution code is written).
+> **Status:** `DOCUMENTED_NOT_IMPLEMENTED` — specified in `services/assessment-runner/ARCHITECTURE.md` and `services/assessment-runner/contracts/*.json` prior to writing any execution handler.
 
-## Threat Model & Mandatory Controls
+## Threat Model & Mandatory Controls (`PLANNED`)
 
 Practical competency assessments execute untrusted candidate code. Therefore, `services/assessment-runner` must enforce:
 

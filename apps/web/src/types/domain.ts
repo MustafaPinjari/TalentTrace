@@ -1,0 +1,218 @@
+export type MembershipRole =
+  | "student"
+  | "tp_officer"
+  | "recruiter"
+  | "university_admin";
+
+export interface MembershipSummary {
+  id: string;
+  institution_id: string;
+  institution_name: string;
+  institution_code: string;
+  role: MembershipRole;
+  status: string;
+  is_active: boolean;
+  permissions: string[];
+}
+
+export interface ModuleStatusItem {
+  key: string;
+  label: string;
+  status: "IMPLEMENTED_AND_TESTED" | "IMPLEMENTED_NOT_FULLY_VERIFIED" | "SCAFFOLDED" | "DOCUMENTED_NOT_IMPLEMENTED" | "PLANNED";
+}
+
+export interface DashboardOverviewResponse {
+  institution: {
+    id: string;
+    name: string;
+    slug: string;
+    code: string;
+    domain: string;
+    is_active: boolean;
+  };
+  membership: {
+    id: string;
+    role: MembershipRole;
+    status: string;
+    is_active: boolean;
+    is_recruiter_visible: boolean;
+    permissions: string[];
+  };
+  metrics: Record<string, string | number | boolean>;
+  module_statuses: ModuleStatusItem[];
+}
+
+export interface RbacMatrixResponse {
+  institution_id: string;
+  active_role: MembershipRole;
+  granted_permissions: string[];
+  full_matrix_available: boolean;
+  roles: Record<string, string[]>;
+  catalog: Array<{
+    code: string;
+    resource: string;
+    action: string;
+    description: string;
+  }>;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  full_name: string;
+  phone_number: string;
+  headline: string;
+  is_active: boolean;
+  date_joined: string;
+  memberships: MembershipSummary[];
+}
+
+export interface StudentProfile {
+  id: string;
+  institution: string;
+  user: string;
+  user_email: string;
+  full_name: string;
+  enrollment_number: string;
+  department: string;
+  graduation_year: number;
+  cgpa: string;
+  github_username: string;
+  portfolio_url: string;
+  bio: string;
+  is_recruiter_visible: boolean;
+}
+
+export interface EvidenceArtifact {
+  id: string;
+  kind: "repository" | "project" | "certificate" | "internship";
+  title: string;
+  source_url: string;
+  summary: string;
+  claimed_skills: string[];
+  sha256_fingerprint: string;
+  verification_status: "submitted" | "analyzed" | "verified" | "flagged";
+  student_name: string;
+  enrollment_number: string;
+  ai_analysis_notes: {
+    detected_signals?: string[];
+    suggested_confidence?: number;
+    summary?: string;
+    officer_review_notes?: string;
+    requires_human_approval?: boolean;
+  };
+  created_at: string;
+}
+
+export interface SkillCompetency {
+  id: string;
+  student_name: string;
+  enrollment_number: string;
+  skill_name: string;
+  category: string;
+  claimed_level: string;
+  verified_level: string;
+  confidence_score: number;
+  verification_state: "claimed" | "assessed" | "verified" | "gap";
+  evidence_count: number;
+  learning_recommendation: string;
+}
+
+export interface SkillGapResult {
+  target_role: string;
+  matched_skills: string[];
+  missing_skills: string[];
+  readiness_score: number;
+  learning_path: Array<{
+    skill: string;
+    milestone: string;
+    suggested_check: string;
+  }>;
+  requires_human_approval: boolean;
+}
+
+export interface PracticalAssessment {
+  id: string;
+  title: string;
+  target_skill: string;
+  difficulty: string;
+  prompt_spec: string;
+  evaluation_rubric: string[];
+}
+
+export interface AssessmentAttempt {
+  id: string;
+  assessment: string;
+  assessment_title: string;
+  target_skill: string;
+  student_name: string;
+  enrollment_number: string;
+  submission_url: string;
+  submission_notes: string;
+  score: number;
+  status: "assigned" | "submitted" | "passed" | "needs_work";
+  evaluator_notes: string;
+}
+
+export interface PlacementDrive {
+  id: string;
+  company_name: string;
+  role_title: string;
+  description: string;
+  required_skills: string[];
+  min_cgpa: string;
+  location: string;
+  package_lpa: string;
+  status: "open" | "closed";
+  created_by?: string | null;
+  is_recruiter_visible?: boolean;
+  applications_count: number;
+}
+
+export interface DriveApplication {
+  id: string;
+  drive: string;
+  drive_title: string;
+  student_name: string;
+  enrollment_number: string;
+  department: string;
+  cgpa: string;
+  is_recruiter_consented: boolean;
+  ai_advisory_score: number;
+  ai_advisory_rationale: Record<string, unknown>;
+  human_decision: "pending" | "approved" | "rejected";
+  decided_by_email: string;
+  decision_reason: string;
+  decided_at: string | null;
+}
+
+export interface InstitutionMembershipRecord {
+  id: string;
+  institution_id: string;
+  user: string;
+  user_email: string;
+  user_full_name: string;
+  role: MembershipRole;
+  status: string;
+  is_active: boolean;
+  is_recruiter_visible: boolean;
+}
+
+export interface AuditEventRecord {
+  id: string;
+  actor_email: string;
+  actor_type: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  summary: string;
+  prev_event_hash: string;
+  event_hash: string;
+  created_at: string;
+}
+
+export interface AuditLedgerResponse {
+  chain_valid: boolean;
+  event_count: number;
+  events: AuditEventRecord[];
+}

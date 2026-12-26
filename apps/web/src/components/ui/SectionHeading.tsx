@@ -1,23 +1,21 @@
 interface SectionHeadingProps {
-  eyebrow: string;
+  label: string;
   title: string;
   description: string;
 }
 
 export function SectionHeading({
-  eyebrow,
+  label,
   title,
   description,
 }: SectionHeadingProps) {
   return (
-    <div className="max-w-2xl">
-      <p className="text-xs font-semibold tracking-wider text-orange-400 uppercase">
-        {eyebrow}
-      </p>
-      <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl">
+    <div className="max-w-[36rem]">
+      <p className="text-[13px] font-medium text-[#fb923c]">{label}</p>
+      <h2 className="mt-2 text-[28px] font-medium leading-[1.15] tracking-[-0.015em] text-[#eef0f5] sm:text-[32px]">
         {title}
       </h2>
-      <p className="mt-3 text-base leading-relaxed text-slate-300">
+      <p className="mt-3 text-[15px] leading-[1.6] text-[#a3a9b8]">
         {description}
       </p>
     </div>

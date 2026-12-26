@@ -7,6 +7,22 @@ class AgentOrchestrationState(TypedDict, total=False):
     tenant_id: str
     student_id: str
     workflow_goal: str
+
+    # Evidence analysis inputs
+    evidence_title: str
+    evidence_kind: str
+    evidence_url: str
+    evidence_summary: str
+    claimed_skills: list[str]
+
+    # Skill-gap & shortlist inputs
+    target_role: str
+    required_skills: list[str]
+    student_skills: list[dict[str, Any]]
+    min_cgpa: float
+    student_cgpa: float
+
+    # Node outputs
     evidence_signals: dict[str, Any]
     industry_benchmarks: dict[str, Any]
     verification_summary: dict[str, Any]

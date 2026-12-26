@@ -19,18 +19,52 @@ function getBaseUrl(target: ServiceTarget): string {
   return target === "core" ? env.coreApiUrl : env.agentApiUrl;
 }
 
+function getCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const parts = document.cookie.split(";").map((c) => c.trim());
+  for (const part of parts) {
+    if (part.startsWith(`${name}=`)) {
+      return decodeURIComponent(part.slice(name.length + 1));
+    }
+  }
+  return null;
+}
+
+async function ensureCsrfToken(): Promise<string | null> {
+  let token = getCookie("csrftoken");
+  if (!token) {
+    await fetch(`${env.coreApiUrl}/accounts/csrf/`, {
+      method: "GET",
+      credentials: "include",
+    });
+    token = getCookie("csrftoken");
+  }
+  return token;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit & { target?: ServiceTarget } = {},
 ): Promise<T> {
-  const { target = "core", headers, ...init } = options;
+  const { target = "core", headers, method = "GET", ...init } = options;
   const baseUrl = getBaseUrl(target).replace(/\/+$/, "");
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
 
+  const extraHeaders: Record<string, string> = {};
+  if (target === "core" && !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase())) {
+    const csrf = await ensureCsrfToken();
+    if (csrf) {
+      extraHeaders["X-CSRFToken"] = csrf;
+    }
+  }
+
   const response = await fetch(`${baseUrl}${normalizedPath}`, {
     ...init,
+    method,
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...extraHeaders,
       ...headers,
     },
   });
