@@ -34,6 +34,39 @@ class PracticalAssessment(TenantScopedModel):
         return f"{self.title} ({self.target_skill})"
 
 
+class AssessmentQuestion(TenantScopedModel):
+    """Individual structured question or coding prompt within a PracticalAssessment."""
+
+    class QuestionType(models.TextChoices):
+        CODING = "coding", "Coding Challenge"
+        PRACTICAL = "practical", "Practical Task"
+        SHORT_ANSWER = "short_answer", "Short Answer"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    assessment = models.ForeignKey(
+        PracticalAssessment,
+        on_delete=models.CASCADE,
+        related_name="questions",
+    )
+    order = models.PositiveSmallIntegerField(default=1)
+    title = models.CharField(max_length=200)
+    prompt = models.TextField()
+    question_type = models.CharField(
+        max_length=24,
+        choices=QuestionType.choices,
+        default=QuestionType.CODING,
+    )
+    starter_code = models.TextField(blank=True)
+    max_score = models.PositiveSmallIntegerField(default=100)
+
+    class Meta:
+        db_table = "assessments_question"
+        ordering = ["order", "title"]
+
+    def __str__(self) -> str:
+        return f"{self.assessment.title} · Q{self.order}: {self.title}"
+
+
 class AssessmentAttempt(TenantScopedModel):
     """Student submission and review outcome for a practical assessment."""
 
@@ -61,6 +94,8 @@ class AssessmentAttempt(TenantScopedModel):
     )
     submission_url = models.URLField(blank=True)
     submission_notes = models.TextField(blank=True)
+    submitted_answers = models.JSONField(default=dict, blank=True)
+    execution_mode = models.CharField(max_length=40, default="manual_review")
     score = models.PositiveSmallIntegerField(default=0)
     status = models.CharField(
         max_length=24,

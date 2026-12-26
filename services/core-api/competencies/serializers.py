@@ -1,6 +1,21 @@
 from rest_framework import serializers
 
-from .models import SkillCompetency
+from .models import CompetencyHistory, CompetencyTaxonomy, SkillCompetency
+
+
+class CompetencyTaxonomySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CompetencyTaxonomy
+        fields = (
+            "id",
+            "institution",
+            "skill_name",
+            "category",
+            "description",
+            "benchmark_criteria",
+            "created_at",
+        )
+        read_only_fields = ("id", "institution", "created_at")
 
 
 class SkillCompetencySerializer(serializers.ModelSerializer):
@@ -19,9 +34,13 @@ class SkillCompetencySerializer(serializers.ModelSerializer):
             "student",
             "student_name",
             "enrollment_number",
+            "taxonomy_item",
             "skill_name",
             "category",
             "claimed_level",
+            "ai_inferred_level",
+            "ai_confidence_score",
+            "ai_rationale",
             "verified_level",
             "confidence_score",
             "verification_state",
@@ -31,21 +50,36 @@ class SkillCompetencySerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = (
-            "id",
-            "institution",
-            "user",
-            "student",
-            "verified_by",
-            "created_at",
-            "updated_at",
-        )
+        read_only_fields = fields
 
     def get_student_name(self, obj) -> str:
         return obj.student.user.get_display_name()
 
     def get_evidence_count(self, obj) -> int:
         return obj.evidence_artifacts.count()
+
+
+class CompetencyHistorySerializer(serializers.ModelSerializer):
+    skill_name = serializers.CharField(source="competency.skill_name", read_only=True)
+    actor_email = serializers.EmailField(source="actor.email", read_only=True, default="")
+
+    class Meta:
+        model = CompetencyHistory
+        fields = (
+            "id",
+            "competency",
+            "skill_name",
+            "actor",
+            "actor_email",
+            "actor_type",
+            "previous_state",
+            "new_state",
+            "confidence_score",
+            "rationale",
+            "evidence_ids",
+            "created_at",
+        )
+        read_only_fields = fields
 
 
 class CompetencyClaimSerializer(serializers.Serializer):
@@ -74,4 +108,6 @@ class SkillGapResponseSerializer(serializers.Serializer):
     missing_skills = serializers.ListField(child=serializers.CharField())
     readiness_score = serializers.IntegerField()
     learning_path = serializers.ListField(child=serializers.DictField())
+    gap_details = serializers.ListField(child=serializers.DictField(), required=False)
+    inference_mode = serializers.CharField(required=False)
     requires_human_approval = serializers.BooleanField()

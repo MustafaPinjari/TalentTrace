@@ -10,6 +10,7 @@ class AuditEventSerializer(serializers.ModelSerializer):
         model = AuditEvent
         fields = (
             "id",
+            "sequence_number",
             "institution",
             "actor",
             "actor_email",

@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    EducationRecordListCreateView,
     MyStudentProfileView,
     StudentProfileDetailView,
     StudentProfileListView,
@@ -18,6 +19,11 @@ urlpatterns = [
         "institutions/<uuid:institution_id>/students/me/",
         MyStudentProfileView.as_view(),
         name="student-me",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/students/education/",
+        EducationRecordListCreateView.as_view(),
+        name="student-education",
     ),
     path(
         "institutions/<uuid:institution_id>/students/<uuid:student_id>/",

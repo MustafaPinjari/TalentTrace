@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from audit.models import AuditEvent
-from competencies.models import SkillCompetency
+from competencies.models import CompetencyHistory, SkillCompetency
 from students.models import StudentProfile
 from tenants.models import MembershipRole
 from tenants.permissions import HasPermissionCode
@@ -42,7 +42,7 @@ class PracticalAssessmentListCreateView(TenantScopedViewMixin, APIView):
         items = PracticalAssessment.objects.filter(
             institution_id=membership.institution_id,
             is_active=True,
-        )
+        ).prefetch_related("questions")
         return Response(self.serializer_class(items, many=True).data)
 
     @extend_schema(
@@ -130,6 +130,8 @@ class AssessmentAttemptListCreateView(TenantScopedViewMixin, APIView):
             student=student,
             submission_url=data["submission_url"],
             submission_notes=data["submission_notes"],
+            submitted_answers=data.get("submitted_answers", {}),
+            execution_mode="manual_review",
             status=AssessmentAttempt.Status.SUBMITTED,
             submitted_at=timezone.now(),
         )
@@ -189,11 +191,23 @@ class AssessmentAttemptReviewView(TenantScopedViewMixin, APIView):
                     "claimed_level": SkillCompetency.Proficiency.INTERMEDIATE,
                 },
             )
+            prev_state = comp.verification_state
             comp.verification_state = SkillCompetency.VerificationState.VERIFIED
-            comp.verified_level = comp.claimed_level
+            comp.verified_level = comp.verified_level or comp.claimed_level
             comp.confidence_score = max(comp.confidence_score, attempt.score)
             comp.verified_by = request.user
             comp.save()
+            CompetencyHistory.objects.create(
+                institution=membership.institution,
+                user=attempt.user,
+                competency=comp,
+                actor=request.user,
+                actor_type="user",
+                previous_state=prev_state,
+                new_state=comp.verification_state,
+                confidence_score=comp.confidence_score,
+                rationale=f"Passed practical assessment '{attempt.assessment.title}' ({attempt.score}/100).",
+            )
 
         AuditEvent.record(
             institution=membership.institution,

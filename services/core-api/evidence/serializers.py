@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import EvidenceArtifact
+from .models import EvidenceArtifact, validate_evidence_attachment
 
 
 class EvidenceArtifactSerializer(serializers.ModelSerializer):
@@ -23,27 +23,21 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
             "source_url",
             "summary",
             "claimed_skills",
+            "original_filename",
+            "content_type",
+            "file_size_bytes",
             "sha256_fingerprint",
             "verification_status",
+            "ai_confidence_score",
+            "missing_metadata",
             "ai_analysis_notes",
+            "rejection_reason",
             "verified_by",
             "verified_at",
             "created_at",
             "updated_at",
         )
-        read_only_fields = (
-            "id",
-            "institution",
-            "user",
-            "student",
-            "sha256_fingerprint",
-            "verification_status",
-            "ai_analysis_notes",
-            "verified_by",
-            "verified_at",
-            "created_at",
-            "updated_at",
-        )
+        read_only_fields = fields
 
     def get_student_name(self, obj) -> str:
         return obj.student.user.get_display_name()
@@ -55,10 +49,15 @@ class EvidenceCreateSerializer(serializers.ModelSerializer):
         required=False,
         default=list,
     )
+    attachment = serializers.FileField(
+        required=False,
+        allow_null=True,
+        validators=[validate_evidence_attachment],
+    )
 
     class Meta:
         model = EvidenceArtifact
-        fields = ("kind", "title", "source_url", "summary", "claimed_skills")
+        fields = ("kind", "title", "source_url", "summary", "claimed_skills", "attachment")
 
 
 class EvidenceVerifySerializer(serializers.Serializer):
@@ -66,6 +65,21 @@ class EvidenceVerifySerializer(serializers.Serializer):
         choices=[
             EvidenceArtifact.VerificationStatus.VERIFIED,
             EvidenceArtifact.VerificationStatus.FLAGGED,
+            EvidenceArtifact.VerificationStatus.REJECTED,
         ]
     )
     notes = serializers.CharField(required=False, allow_blank=True, default="")
+    rejection_reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate(self, attrs):
+        status_val = attrs["verification_status"]
+        if status_val in (
+            EvidenceArtifact.VerificationStatus.FLAGGED,
+            EvidenceArtifact.VerificationStatus.REJECTED,
+        ):
+            reason = (attrs.get("rejection_reason") or attrs.get("notes") or "").strip()
+            if not reason:
+                raise serializers.ValidationError(
+                    "A reason or officer note is required when flagging or rejecting evidence."
+                )
+        return attrs

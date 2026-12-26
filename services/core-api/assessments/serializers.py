@@ -1,9 +1,26 @@
 from rest_framework import serializers
 
-from .models import AssessmentAttempt, PracticalAssessment
+from .models import AssessmentAttempt, AssessmentQuestion, PracticalAssessment
+
+
+class AssessmentQuestionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AssessmentQuestion
+        fields = (
+            "id",
+            "order",
+            "title",
+            "prompt",
+            "question_type",
+            "starter_code",
+            "max_score",
+        )
+        read_only_fields = ("id",)
 
 
 class PracticalAssessmentSerializer(serializers.ModelSerializer):
+    questions = AssessmentQuestionSerializer(many=True, read_only=True)
+
     class Meta:
         model = PracticalAssessment
         fields = (
@@ -14,10 +31,11 @@ class PracticalAssessmentSerializer(serializers.ModelSerializer):
             "difficulty",
             "prompt_spec",
             "evaluation_rubric",
+            "questions",
             "is_active",
             "created_at",
         )
-        read_only_fields = ("id", "institution", "created_at")
+        read_only_fields = ("id", "institution", "questions", "created_at")
 
 
 class PracticalAssessmentCreateSerializer(serializers.ModelSerializer):
@@ -54,6 +72,8 @@ class AssessmentAttemptSerializer(serializers.ModelSerializer):
             "enrollment_number",
             "submission_url",
             "submission_notes",
+            "submitted_answers",
+            "execution_mode",
             "score",
             "status",
             "evaluator_notes",
@@ -62,19 +82,7 @@ class AssessmentAttemptSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = (
-            "id",
-            "institution",
-            "user",
-            "student",
-            "score",
-            "status",
-            "evaluator_notes",
-            "reviewed_by",
-            "submitted_at",
-            "created_at",
-            "updated_at",
-        )
+        read_only_fields = fields
 
     def get_student_name(self, obj) -> str:
         return obj.student.user.get_display_name()
@@ -84,6 +92,7 @@ class AssessmentSubmitSerializer(serializers.Serializer):
     assessment_id = serializers.UUIDField()
     submission_url = serializers.URLField(required=False, allow_blank=True, default="")
     submission_notes = serializers.CharField()
+    submitted_answers = serializers.DictField(required=False, default=dict)
 
 
 class AssessmentReviewSerializer(serializers.Serializer):

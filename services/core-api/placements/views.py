@@ -2,7 +2,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -378,3 +378,78 @@ class HumanPlacementDecisionView(TenantScopedViewMixin, APIView):
             },
         )
         return Response(self.serializer_class(application).data)
+
+
+class JobAnalysisRequestSerializer(serializers.Serializer):
+    role_title = serializers.CharField(max_length=160)
+    description = serializers.CharField(min_length=10)
+
+
+class JobAnalysisResponseSerializer(serializers.Serializer):
+    role_title = serializers.CharField()
+    extracted_skills = serializers.ListField(child=serializers.CharField())
+    demand_summary = serializers.CharField()
+    inference_mode = serializers.CharField()
+
+
+class JobAnalysisView(TenantScopedViewMixin, APIView):
+    """Calls Agent 3 (Industry Intelligence) to extract normalized skills from a JD."""
+
+    permission_classes = [IsAuthenticated]
+    serializer_class = JobAnalysisResponseSerializer
+
+    @extend_schema(
+        operation_id="v1_placements_analyze_jd",
+        request=JobAnalysisRequestSerializer,
+        responses=JobAnalysisResponseSerializer,
+    )
+    def post(self, request, institution_id):
+        membership = self.get_verified_membership()
+        if not (
+            role_has_permission(membership.role, "placement.drive.manage")
+            or role_has_permission(membership.role, "recruiter.job.manage")
+        ):
+            raise PermissionDenied(
+                "Only T&P officers or recruiters can run job description intelligence."
+            )
+
+        serializer = JobAnalysisRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        agent_res = call_agent_endpoint(
+            "/api/v1/orchestration/analyze-job",
+            {
+                "tenant_id": str(membership.institution_id),
+                "role_title": data["role_title"],
+                "description": data["description"],
+            },
+        )
+        if agent_res is None:
+            text_lower = f"{data['role_title']} {data['description']}".lower()
+            candidates = [
+                "Python",
+                "Django",
+                "FastAPI",
+                "PostgreSQL",
+                "TypeScript",
+                "React",
+                "Next.js",
+                "Flutter",
+                "Testing",
+                "System Design",
+                "RBAC",
+                "SQL",
+            ]
+            extracted = [s for s in candidates if s.lower() in text_lower] or [
+                "Python",
+                "PostgreSQL",
+                "Testing",
+            ]
+            agent_res = {
+                "role_title": data["role_title"],
+                "extracted_skills": extracted,
+                "demand_summary": f"Extracted {len(extracted)} competency benchmarks from job description.",
+                "inference_mode": "deterministic_dev_adapter",
+            }
+        return Response(agent_res)

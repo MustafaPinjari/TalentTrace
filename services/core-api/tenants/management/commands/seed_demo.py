@@ -548,4 +548,57 @@ class Command(BaseCommand):
                 payload={"decision_reason": app_rohan_fingrid.decision_reason},
             )
 
+        # Dual-institution demo user (Student at Quasar Tech, T&P Officer at Zenith Engineering)
+        zenith, _ = Institution.objects.get_or_create(
+            code="ZENITH",
+            defaults={
+                "name": "Zenith Institute of Engineering",
+                "slug": "zenith-eng",
+                "domain": "zenith.edu",
+                "is_active": True,
+            },
+        )
+        dual_user = User.objects.filter(email="dual@quasar.edu").first()
+        if dual_user is None:
+            dual_user = User.objects.create_user(
+                email="dual@quasar.edu",
+                password=demo_password,
+                full_name="Meera Deshpande (Dual Context)",
+                headline="Student at Quasar · Visiting T&P Officer at Zenith",
+                is_active=True,
+            )
+        InstitutionMembership.objects.get_or_create(
+            institution=institution,
+            user=dual_user,
+            defaults={
+                "role": MembershipRole.STUDENT,
+                "is_active": True,
+                "is_recruiter_visible": True,
+                "joined_at": timezone.now(),
+            },
+        )
+        InstitutionMembership.objects.get_or_create(
+            institution=zenith,
+            user=dual_user,
+            defaults={
+                "role": MembershipRole.TP_OFFICER,
+                "is_active": True,
+                "is_recruiter_visible": False,
+                "joined_at": timezone.now(),
+            },
+        )
+        StudentProfile.objects.get_or_create(
+            institution=institution,
+            user=dual_user,
+            defaults={
+                "enrollment_number": "QIT2026DUAL01",
+                "department": "Computer Engineering",
+                "graduation_year": 2026,
+                "cgpa": Decimal("8.60"),
+                "github_username": "dual-quasar",
+                "bio": "Dual-institution test persona for verified context switching.",
+                "is_recruiter_visible": True,
+            },
+        )
+
         self.stdout.write(self.style.SUCCESS("Seeded Quasar Institute of Technology demo workspace."))

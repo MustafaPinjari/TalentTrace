@@ -5,6 +5,7 @@ from .views import (
     DriveApplyView,
     DriveAdvisoryShortlistView,
     HumanPlacementDecisionView,
+    JobAnalysisView,
     PlacementDriveDetailView,
     PlacementDriveListCreateView,
 )
@@ -12,6 +13,11 @@ from .views import (
 app_name = "placements"
 
 urlpatterns = [
+    path(
+        "institutions/<uuid:institution_id>/placements/analyze-jd/",
+        JobAnalysisView.as_view(),
+        name="analyze-jd",
+    ),
     path(
         "institutions/<uuid:institution_id>/placements/drives/",
         PlacementDriveListCreateView.as_view(),

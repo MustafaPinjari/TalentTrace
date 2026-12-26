@@ -224,12 +224,32 @@ export function RecruiterDashboard({
                 placeholder="Compensation package"
                 className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
               />
-              <button
-                type="submit"
-                className="h-9 w-fit rounded-lg bg-[#f97316] px-4 text-sm font-medium text-[#0b0d14]"
-              >
-                Create Job Drive
-              </button>
+              <div className="sm:col-span-2 flex flex-wrap gap-3">
+                <button
+                  type="submit"
+                  className="h-9 w-fit rounded-lg bg-[#f97316] px-4 text-sm font-medium text-[#0b0d14]"
+                >
+                  Create Job Drive
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await tenantService.analyzeJobDescription(instId, {
+                        role_title: roleTitle || "Backend Engineer",
+                        description: `${roleTitle} requiring ${requiredSkills}`,
+                      });
+                      setRequiredSkills(res.extracted_skills.join(", "));
+                      notify(`Agent 3 (${res.inference_mode}): ${res.demand_summary}`);
+                    } catch (err) {
+                      fail(err);
+                    }
+                  }}
+                  className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-4 text-xs text-[#eef0f5]"
+                >
+                  Normalize Skills via JD Agent
+                </button>
+              </div>
             </form>
           </Panel>
 

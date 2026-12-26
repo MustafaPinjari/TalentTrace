@@ -83,21 +83,46 @@ export interface StudentProfile {
   is_recruiter_visible: boolean;
 }
 
+export interface EducationRecord {
+  id: string;
+  student_name: string;
+  enrollment_number: string;
+  degree: string;
+  institution_name: string;
+  field_of_study: string;
+  start_year: number;
+  end_year: number | null;
+  grade: string;
+  is_verified_by_institution: boolean;
+}
+
 export interface EvidenceArtifact {
   id: string;
-  kind: "repository" | "project" | "certificate" | "internship";
+  kind:
+    | "repository"
+    | "project"
+    | "certificate"
+    | "internship"
+    | "assessment"
+    | "demonstration"
+    | "portfolio";
   title: string;
   source_url: string;
   summary: string;
   claimed_skills: string[];
+  original_filename?: string;
   sha256_fingerprint: string;
-  verification_status: "submitted" | "analyzed" | "verified" | "flagged";
+  verification_status: "submitted" | "analyzed" | "verified" | "flagged" | "rejected";
+  ai_confidence_score?: number;
+  missing_metadata?: string[];
+  rejection_reason?: string;
   student_name: string;
   enrollment_number: string;
   ai_analysis_notes: {
     detected_signals?: string[];
     suggested_confidence?: number;
     summary?: string;
+    inference_mode?: string;
     officer_review_notes?: string;
     requires_human_approval?: boolean;
   };
@@ -111,9 +136,11 @@ export interface SkillCompetency {
   skill_name: string;
   category: string;
   claimed_level: string;
+  ai_inferred_level?: string;
+  ai_confidence_score?: number;
   verified_level: string;
   confidence_score: number;
-  verification_state: "claimed" | "assessed" | "verified" | "gap";
+  verification_state: "claimed" | "ai_inferred" | "assessed" | "verified" | "gap";
   evidence_count: number;
   learning_recommendation: string;
 }
@@ -123,6 +150,15 @@ export interface SkillGapResult {
   matched_skills: string[];
   missing_skills: string[];
   readiness_score: number;
+  inference_mode?: string;
+  gap_details?: Array<{
+    skill: string;
+    priority: string;
+    what_is_missing: string;
+    why_it_matters: string;
+    what_to_do: string;
+    demonstrating_evidence: string;
+  }>;
   learning_path: Array<{
     skill: string;
     milestone: string;

@@ -16,6 +16,7 @@ import type {
   AssessmentAttempt,
   DashboardOverviewResponse,
   DriveApplication,
+  EducationRecord,
   EvidenceArtifact,
   PlacementDrive,
   PracticalAssessment,
@@ -36,6 +37,7 @@ export function StudentDashboard({
 
   const [overview, setOverview] = useState<DashboardOverviewResponse | null>(null);
   const [profile, setProfile] = useState<StudentProfile | null>(null);
+  const [education, setEducation] = useState<EducationRecord[]>([]);
   const [evidence, setEvidence] = useState<EvidenceArtifact[]>([]);
   const [competencies, setCompetencies] = useState<SkillCompetency[]>([]);
   const [assessments, setAssessments] = useState<PracticalAssessment[]>([]);
@@ -76,9 +78,10 @@ export function StudentDashboard({
     setLoading(true);
     setError(null);
     try {
-      const [dash, meProf, evs, comps, assmts, atts, drvs, apps] = await Promise.all([
+      const [dash, meProf, eduRows, evs, comps, assmts, atts, drvs, apps] = await Promise.all([
         tenantService.getDashboard(instId),
         tenantService.getMyStudentProfile(instId).catch(() => null),
+        tenantService.listEducation(instId).catch(() => []),
         tenantService.listEvidence(instId),
         tenantService.listCompetencies(instId),
         tenantService.listAssessments(instId),
@@ -88,6 +91,7 @@ export function StudentDashboard({
       ]);
       setOverview(dash);
       setProfile(meProf);
+      setEducation(eduRows);
       if (meProf) {
         setGithub(meProf.github_username);
         setPortfolio(meProf.portfolio_url);
@@ -209,6 +213,33 @@ export function StudentDashboard({
             ) : (
               <p className="text-sm text-[#7a8296]">No student dossier record initialized for this tenant.</p>
             )}
+            <div className="mt-5 border-t border-[rgba(238,240,245,0.08)] pt-4">
+              <p className="text-xs font-medium text-[#eef0f5]">Education History</p>
+              {education.length ? (
+                <div className="mt-2 space-y-2">
+                  {education.map((ed) => (
+                    <div
+                      key={ed.id}
+                      className="flex items-center justify-between gap-2 rounded border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-medium text-[#eef0f5]">{ed.degree}</p>
+                        <p className="text-[#7a8296]">
+                          {ed.institution_name} · {ed.start_year}–{ed.end_year ?? "Present"}
+                        </p>
+                      </div>
+                      <StatusBadge tone={ed.is_verified_by_institution ? "success" : "neutral"}>
+                        {ed.is_verified_by_institution ? "Verified" : "Self-Reported"}
+                      </StatusBadge>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1 text-xs text-[#7a8296]">
+                  No supplementary education records submitted yet.
+                </p>
+              )}
+            </div>
           </Panel>
 
           <Panel
@@ -402,6 +433,11 @@ export function StudentDashboard({
                     </div>
                   </div>
                   <p className="mt-2 text-xs text-[#a3a9b8]">{ev.summary}</p>
+                  {ev.rejection_reason ? (
+                    <p className="mt-2 rounded bg-[rgba(229,72,77,0.12)] px-2.5 py-1.5 text-xs text-[#fca5a5]">
+                      Officer Note / Rejection Reason: {ev.rejection_reason}
+                    </p>
+                  ) : null}
                 </div>
               ))}
               {!evidence.length ? (
@@ -464,11 +500,23 @@ export function StudentDashboard({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-[#eef0f5]">{c.skill_name}</span>
-                    <StatusBadge tone={c.verification_state === "verified" ? "success" : "neutral"}>
+                    <StatusBadge
+                      tone={
+                        c.verification_state === "verified"
+                          ? "success"
+                          : c.verification_state === "ai_inferred"
+                            ? "accent"
+                            : "neutral"
+                      }
+                    >
                       {c.verification_state}
                     </StatusBadge>
                   </div>
                   <p className="mt-2 font-mono text-xs text-[#a3a9b8]">
+                    Claimed: {c.claimed_level} · AI: {c.ai_inferred_level || "n/a"} · Verified:{" "}
+                    {c.verified_level || "pending"}
+                  </p>
+                  <p className="mt-1 font-mono text-xs text-[#7a8296]">
                     Confidence: {c.confidence_score}% · {c.evidence_count} artifact(s)
                   </p>
                 </div>
@@ -512,14 +560,37 @@ export function StudentDashboard({
             <div className="mt-5 space-y-4 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium text-[#eef0f5]">{skillGap.target_role}</p>
-                <StatusBadge tone="accent">Readiness: {skillGap.readiness_score}%</StatusBadge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge tone="neutral">
+                    {skillGap.inference_mode ?? "deterministic_dev_adapter"}
+                  </StatusBadge>
+                  <StatusBadge tone="accent">Readiness: {skillGap.readiness_score}%</StatusBadge>
+                </div>
               </div>
               <p className="text-xs text-[#4ade80]">
-                Matched: {skillGap.matched_skills.join(", ") || "None"}
+                Matched Verified Skills: {skillGap.matched_skills.join(", ") || "None"}
               </p>
               <p className="text-xs text-[#fb923c]">
-                Missing: {skillGap.missing_skills.join(", ") || "None"}
+                Missing Verification: {skillGap.missing_skills.join(", ") || "None"}
               </p>
+              {skillGap.gap_details?.length ? (
+                <div className="space-y-2">
+                  {skillGap.gap_details.map((g) => (
+                    <div
+                      key={g.skill}
+                      className="rounded border border-[rgba(238,240,245,0.08)] bg-[#11141c] p-3 text-xs space-y-1"
+                    >
+                      <p className="font-medium text-[#eef0f5]">
+                        {g.skill} ({g.priority})
+                      </p>
+                      <p className="text-[#fca5a5]">What is missing: {g.what_is_missing}</p>
+                      <p className="text-[#a3a9b8]">Why it matters: {g.why_it_matters}</p>
+                      <p className="text-[#eef0f5]">What to do: {g.what_to_do}</p>
+                      <p className="text-[#4ade80]">Proving evidence: {g.demonstrating_evidence}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               <div className="space-y-2">
                 {skillGap.learning_path.map((step) => (
                   <div

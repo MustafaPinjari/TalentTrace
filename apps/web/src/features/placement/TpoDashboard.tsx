@@ -292,9 +292,30 @@ export function TpoDashboard({
                         fail(err);
                       }
                     }}
-                    className="h-8 rounded bg-[#e5484d]/15 px-3 text-xs font-medium text-[#fca5a5]"
+                    className="h-8 rounded bg-[#facc15]/15 px-3 text-xs font-medium text-[#fde047]"
                   >
                     Flag Artifact
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await tenantService.verifyEvidence(
+                          instId,
+                          ev.id,
+                          "rejected",
+                          "Rejected during officer review",
+                          "Artifact does not substantiate claimed skills.",
+                        );
+                        await refresh();
+                        notify(`Rejected ${ev.title}.`);
+                      } catch (err) {
+                        fail(err);
+                      }
+                    }}
+                    className="h-8 rounded bg-[#e5484d]/15 px-3 text-xs font-medium text-[#fca5a5]"
+                  >
+                    Reject Artifact
                   </button>
                 </div>
               </div>

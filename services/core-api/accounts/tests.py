@@ -1,7 +1,11 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.cache import cache
+from django.test import TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APIClient
+
+from audit.models import AuditEvent
+from tenants.models import Institution, InstitutionMembership, MembershipRole
 
 User = get_user_model()
 
@@ -10,6 +14,7 @@ class CustomUserModelAndAuthTests(TestCase):
     """Tests for email-based User creation, password hashing, status, and auth API."""
 
     def setUp(self) -> None:
+        cache.clear()
         self.client = APIClient()
 
     def test_create_user_normalizes_email_and_hashes_password(self) -> None:
@@ -83,3 +88,82 @@ class CustomUserModelAndAuthTests(TestCase):
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_session_cookie_flags_logout_invalidation_and_audit(self) -> None:
+        inst = Institution.objects.create(name="Auth U", slug="auth-u", code="AUTHU")
+        user = User.objects.create_user(
+            email="sec.auth@example.edu",
+            password="ValidPassword!2026",
+        )
+        InstitutionMembership.objects.create(
+            institution=inst, user=user, role=MembershipRole.STUDENT
+        )
+
+        # Failed login records failed audit without exposing password
+        bad = self.client.post(
+            "/api/v1/accounts/login/",
+            {"email": "sec.auth@example.edu", "password": "WrongPassword123"},
+            format="json",
+        )
+        self.assertEqual(bad.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        login_res = self.client.post(
+            "/api/v1/accounts/login/",
+            {"email": "sec.auth@example.edu", "password": "ValidPassword!2026"},
+            format="json",
+        )
+        self.assertEqual(login_res.status_code, status.HTTP_200_OK)
+        session_cookie = login_res.cookies.get("sessionid")
+        self.assertIsNotNone(session_cookie)
+        self.assertTrue(session_cookie["httponly"])
+        self.assertEqual(session_cookie["samesite"], "Lax")
+
+        # Logout invalidates session for subsequent /me/ calls
+        logout_res = self.client.post("/api/v1/accounts/logout/")
+        self.assertEqual(logout_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.client.get("/api/v1/accounts/me/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        actions = list(
+            AuditEvent.objects.filter(institution=inst).values_list("action", flat=True)
+        )
+        self.assertIn("account.login_failed", actions)
+        self.assertIn("account.login_succeeded", actions)
+        self.assertIn("account.logout", actions)
+        for ev in AuditEvent.objects.filter(institution=inst):
+            self.assertNotIn("ValidPassword!2026", ev.summary)
+            self.assertNotIn("WrongPassword123", ev.summary)
+
+    @override_settings(
+        REST_FRAMEWORK={
+            "DEFAULT_AUTHENTICATION_CLASSES": [
+                "rest_framework.authentication.SessionAuthentication",
+            ],
+            "DEFAULT_PERMISSION_CLASSES": [
+                "rest_framework.permissions.IsAuthenticated",
+            ],
+            "DEFAULT_THROTTLE_CLASSES": [
+                "rest_framework.throttling.ScopedRateThrottle",
+            ],
+            "DEFAULT_THROTTLE_RATES": {
+                "login": "2/min",
+            },
+        }
+    )
+    def test_login_throttling_blocks_brute_force(self) -> None:
+        cache.clear()
+        for _ in range(2):
+            res = self.client.post(
+                "/api/v1/accounts/login/",
+                {"email": "brute@example.edu", "password": "BadPassword1"},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
+        throttled = self.client.post(
+            "/api/v1/accounts/login/",
+            {"email": "brute@example.edu", "password": "BadPassword1"},
+            format="json",
+        )
+        self.assertEqual(throttled.status_code, status.HTTP_429_TOO_MANY_REQUESTS)

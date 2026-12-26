@@ -1,4 +1,6 @@
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import connection
 from django.test import TestCase
 
 from audit.models import AuditEvent
@@ -8,7 +10,7 @@ User = get_user_model()
 
 
 class AuditHashChainTests(TestCase):
-    def test_audit_hash_chain_detects_tampering(self) -> None:
+    def test_audit_hash_chain_orm_immutability_and_sql_tamper_detection(self) -> None:
         inst = Institution.objects.create(name="Audit U", slug="audit-u", code="AUD")
         user = User.objects.create_user(email="auditor@test.edu", password="Password!2026")
 
@@ -29,12 +31,35 @@ class AuditHashChainTests(TestCase):
             summary="Second event",
         )
 
+        self.assertEqual(e1.sequence_number, 1)
+        self.assertEqual(e2.sequence_number, 2)
         self.assertEqual(e2.prev_event_hash, e1.event_hash)
         valid, count = AuditEvent.verify_chain(inst.id)
         self.assertTrue(valid)
         self.assertEqual(count, 2)
 
-        # Simulate retrospective DB tampering
-        AuditEvent.objects.filter(id=e1.id).update(summary="Tampered summary")
+        # ORM instance save/delete and QuerySet update/delete are all blocked
+        e1.summary = "ORM tamper"
+        with self.assertRaises(ValidationError):
+            e1.save()
+        with self.assertRaises(ValidationError):
+            e1.delete()
+        with self.assertRaises(ValidationError):
+            AuditEvent.objects.filter(id=e1.id).update(summary="Bulk tamper")
+        with self.assertRaises(ValidationError):
+            AuditEvent.objects.filter(id=e1.id).delete()
+
+        # Raw SQL mutation bypassing Django ORM is caught by verify_chain()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE audit_event SET summary = %s WHERE id = %s",
+                ["Tampered via SQL", str(e1.id).replace("-", "")],
+            )
+            if cursor.rowcount == 0:
+                cursor.execute(
+                    "UPDATE audit_event SET summary = %s WHERE id = %s",
+                    ["Tampered via SQL", str(e1.id)],
+                )
+
         valid_after, _ = AuditEvent.verify_chain(inst.id)
         self.assertFalse(valid_after)

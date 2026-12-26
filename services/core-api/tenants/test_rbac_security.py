@@ -4,12 +4,13 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
-from competencies.models import SkillCompetency
+from competencies.models import CompetencyHistory, SkillCompetency
 from evidence.models import EvidenceArtifact
 from placements.models import DriveApplication, PlacementDrive
 from students.models import StudentProfile
@@ -532,4 +533,156 @@ class ComprehensiveRbacAndSecurityIsolationTests(TestCase):
                 f"/api/v1/tenants/institutions/{self.inst_a.id}/dashboard/"
             ).status_code,
             status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_consent_withdrawal_evidence_file_validation_and_workflows(self) -> None:
+        # Unsafe script extension rejected on evidence upload; allowed txt accepted
+        self.client.force_authenticate(user=self.student_a2_user)
+        bad_file = SimpleUploadedFile("exploit.html", b"<script>alert(1)</script>", content_type="text/html")
+        bad_upload = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/",
+            {
+                "kind": "project",
+                "title": "Bad Upload",
+                "summary": "Attempted HTML upload.",
+                "attachment": bad_file,
+            },
+            format="multipart",
+        )
+        self.assertEqual(bad_upload.status_code, status.HTTP_400_BAD_REQUEST)
+
+        good_file = SimpleUploadedFile("architecture.txt", b"Clean text report", content_type="text/plain")
+        good_upload = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/",
+            {
+                "kind": "project",
+                "title": "Distributed Worker Report",
+                "summary": "Designed idempotent FastAPI + PostgreSQL job runner with retries.",
+                "claimed_skills": ["FastAPI"],
+                "attachment": good_file,
+            },
+            format="multipart",
+        )
+        self.assertEqual(good_upload.status_code, status.HTTP_201_CREATED)
+        ev_id = good_upload.data["id"]
+
+        # AI analyze advances competency from claimed -> ai_inferred (never verified!)
+        analyze_res = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/analyze/"
+        )
+        self.assertEqual(analyze_res.status_code, status.HTTP_200_OK)
+        fastapi_comp = SkillCompetency.objects.get(
+            institution=self.inst_a, student=self.prof_a2, skill_name="FastAPI"
+        )
+        self.assertEqual(fastapi_comp.verification_state, SkillCompetency.VerificationState.AI_INFERRED)
+        self.assertTrue(
+            CompetencyHistory.objects.filter(competency=fastapi_comp).exists()
+        )
+
+        # Unverified ai_inferred skill is still hidden from recruiters
+        self.client.force_authenticate(user=self.recruiter_a1_user)
+        rec_comps = self.client.get(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/competencies/"
+        )
+        self.assertNotIn("FastAPI", [c["skill_name"] for c in rec_comps.data])
+
+        # TPO rejecting evidence without reason fails 400; rejecting with reason hides from recruiter
+        self.client.force_authenticate(user=self.tpo_a_user)
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/verify/",
+                {"verification_status": "rejected"},
+                format="json",
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        rej_res = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/verify/",
+            {"verification_status": "rejected", "rejection_reason": "Missing benchmark logs"},
+            format="json",
+        )
+        self.assertEqual(rej_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(rej_res.data["verification_status"], "rejected")
+
+        # Education records: student cannot verify own or add peer record; TPO adds verified record
+        self.client.force_authenticate(user=self.student_a2_user)
+        edu_self = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/students/education/",
+            {"degree": "B.Tech CS", "institution_name": "Alpha Tech", "start_year": 2022, "end_year": 2026},
+            format="json",
+        )
+        self.assertEqual(edu_self.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(edu_self.data["is_verified_by_institution"])
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/students/education/",
+                {
+                    "student_id": str(self.prof_a1.id),
+                    "degree": "Fake",
+                    "institution_name": "Peer",
+                    "start_year": 2022,
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Recruiter can run JD intelligence; Student cannot; HTTP DELETE returns 405
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/placements/analyze-jd/",
+                {"role_title": "Backend Engineer", "description": "Python and Django microservices"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        # Unmapped HTTP DELETE/PUT methods fail closed (403)
+        self.assertEqual(
+            self.client.delete(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/students/me/"
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.put(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/students/me/",
+                {"bio": "PUT bypass"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.client.force_authenticate(user=self.recruiter_a1_user)
+        jd_res = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/placements/analyze-jd/",
+            {"role_title": "Backend Engineer", "description": "Requires Python, Django, PostgreSQL, Testing."},
+            format="json",
+        )
+        self.assertEqual(jd_res.status_code, status.HTTP_200_OK)
+        self.assertIn("PostgreSQL", jd_res.data["extracted_skills"])
+
+        # Consent withdrawal immediately revokes recruiter access to prof_a2, evidence, and applications
+        self.client.force_authenticate(user=self.student_a2_user)
+        self.client.patch(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/students/me/",
+            {"is_recruiter_visible": False},
+            format="json",
+        )
+        self.client.force_authenticate(user=self.recruiter_a1_user)
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/students/"
+            ).data,
+            [],
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/"
+            ).data,
+            [],
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/placements/applications/"
+            ).data,
+            [],
         )

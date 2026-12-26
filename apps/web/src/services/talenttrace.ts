@@ -4,6 +4,7 @@ import type {
   AuditLedgerResponse,
   DashboardOverviewResponse,
   DriveApplication,
+  EducationRecord,
   EvidenceArtifact,
   InstitutionMembershipRecord,
   PlacementDrive,
@@ -50,6 +51,23 @@ export const tenantService = {
     ),
   getRbacMatrix: (instId: string) =>
     apiRequest<RbacMatrixResponse>(`/tenants/institutions/${instId}/rbac/`),
+  listEducation: (instId: string) =>
+    apiRequest<EducationRecord[]>(`/tenants/institutions/${instId}/students/education/`),
+  addEducation: (
+    instId: string,
+    payload: {
+      degree: string;
+      institution_name: string;
+      field_of_study?: string;
+      start_year: number;
+      end_year?: number | null;
+      grade?: string;
+    },
+  ) =>
+    apiRequest<EducationRecord>(`/tenants/institutions/${instId}/students/education/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   listEvidence: (instId: string) =>
     apiRequest<EvidenceArtifact[]>(`/tenants/institutions/${instId}/evidence/`),
@@ -75,14 +93,15 @@ export const tenantService = {
   verifyEvidence: (
     instId: string,
     evidenceId: string,
-    verification_status: "verified" | "flagged",
+    verification_status: "verified" | "flagged" | "rejected",
     notes: string,
+    rejection_reason = "",
   ) =>
     apiRequest<EvidenceArtifact>(
       `/tenants/institutions/${instId}/evidence/${evidenceId}/verify/`,
       {
         method: "POST",
-        body: JSON.stringify({ verification_status, notes }),
+        body: JSON.stringify({ verification_status, notes, rejection_reason }),
       },
     ),
 
@@ -140,6 +159,19 @@ export const tenantService = {
     apiRequest<PlacementDrive[]>(
       `/tenants/institutions/${instId}/placements/drives/`,
     ),
+  analyzeJobDescription: (
+    instId: string,
+    payload: { role_title: string; description: string },
+  ) =>
+    apiRequest<{
+      role_title: string;
+      extracted_skills: string[];
+      demand_summary: string;
+      inference_mode: string;
+    }>(`/tenants/institutions/${instId}/placements/analyze-jd/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   createDrive: (
     instId: string,
     payload: {
