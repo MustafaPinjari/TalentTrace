@@ -241,32 +241,36 @@ class InstitutionInvitation(models.Model):
 
     @transaction.atomic
     def accept(self, user) -> InstitutionMembership:
+        from .rls import db_tenant_context
+
         if not self.institution.is_active:
             raise ValidationError("Cannot accept invitation for an inactive institution.")
         if self.status != InvitationStatus.PENDING:
             raise ValidationError("Invitation is no longer pending.")
-        if timezone.now() > self.expires_at:
-            self.status = InvitationStatus.EXPIRED
-            self.save(update_fields=["status"])
-            raise ValidationError("Invitation has expired.")
         if user.email.strip().lower() != self.email.strip().lower():
             raise ValidationError("Invitation email does not match authenticated user.")
 
-        membership, _created = InstitutionMembership.objects.update_or_create(
-            institution=self.institution,
-            user=user,
-            defaults={
-                "role": self.role,
-                "status": MembershipStatus.ACTIVE,
-                "is_active": True,
-                "invited_by": self.invited_by,
-                "joined_at": timezone.now(),
-            },
-        )
-        self.status = InvitationStatus.ACCEPTED
-        self.accepted_at = timezone.now()
-        self.save(update_fields=["status", "accepted_at"])
-        return membership
+        with db_tenant_context(self.institution_id, user_id=user.id, user_email=user.email):
+            if timezone.now() > self.expires_at:
+                self.status = InvitationStatus.EXPIRED
+                self.save(update_fields=["status"])
+                raise ValidationError("Invitation has expired.")
+
+            membership, _created = InstitutionMembership.objects.update_or_create(
+                institution=self.institution,
+                user=user,
+                defaults={
+                    "role": self.role,
+                    "status": MembershipStatus.ACTIVE,
+                    "is_active": True,
+                    "invited_by": self.invited_by,
+                    "joined_at": timezone.now(),
+                },
+            )
+            self.status = InvitationStatus.ACCEPTED
+            self.accepted_at = timezone.now()
+            self.save(update_fields=["status", "accepted_at"])
+            return membership
 
     def __str__(self) -> str:
         return f"Invite({self.email} -> {self.institution.code} as {self.role})"

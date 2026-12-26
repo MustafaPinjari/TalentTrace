@@ -8,6 +8,7 @@ from evidence.models import EvidenceArtifact
 from placements.models import DriveApplication, PlacementDrive
 from students.models import StudentProfile
 from tenants.models import Institution, InstitutionMembership, MembershipRole
+from tenants.rls import db_tenant_context
 
 User = get_user_model()
 
@@ -30,32 +31,33 @@ class PlacementWorkflowAndGovernanceTests(TestCase):
             email="recruiter@test.edu", password="Password!2026", full_name="Recruiter A"
         )
 
-        InstitutionMembership.objects.create(
-            institution=self.inst, user=self.student_user, role=MembershipRole.STUDENT
-        )
-        InstitutionMembership.objects.create(
-            institution=self.inst, user=self.officer_user, role=MembershipRole.TP_OFFICER
-        )
-        InstitutionMembership.objects.create(
-            institution=self.inst, user=self.recruiter_user, role=MembershipRole.RECRUITER
-        )
+        with db_tenant_context(self.inst.id):
+            InstitutionMembership.objects.create(
+                institution=self.inst, user=self.student_user, role=MembershipRole.STUDENT
+            )
+            InstitutionMembership.objects.create(
+                institution=self.inst, user=self.officer_user, role=MembershipRole.TP_OFFICER
+            )
+            InstitutionMembership.objects.create(
+                institution=self.inst, user=self.recruiter_user, role=MembershipRole.RECRUITER
+            )
 
-        self.student = StudentProfile.objects.create(
-            institution=self.inst,
-            user=self.student_user,
-            enrollment_number="TT001",
-            department="CSE",
-            cgpa="8.50",
-            is_recruiter_visible=True,
-        )
-        self.drive = PlacementDrive.objects.create(
-            institution=self.inst,
-            company_name="Acme",
-            role_title="Backend Engineer",
-            required_skills=["Python", "Django"],
-            min_cgpa="7.50",
-            created_by=self.recruiter_user,
-        )
+            self.student = StudentProfile.objects.create(
+                institution=self.inst,
+                user=self.student_user,
+                enrollment_number="TT001",
+                department="CSE",
+                cgpa="8.50",
+                is_recruiter_visible=True,
+            )
+            self.drive = PlacementDrive.objects.create(
+                institution=self.inst,
+                company_name="Acme",
+                role_title="Backend Engineer",
+                required_skills=["Python", "Django"],
+                min_cgpa="7.50",
+                created_by=self.recruiter_user,
+            )
 
     def test_evidence_to_human_approved_placement_and_recruiter_scope(self) -> None:
         # 1. Student submits evidence
@@ -137,6 +139,7 @@ class PlacementWorkflowAndGovernanceTests(TestCase):
         self.assertEqual(len(rec_after.data), 1)
 
         # 8. Audit chain validates cleanly
-        valid, count = AuditEvent.verify_chain(self.inst.id)
+        with db_tenant_context(self.inst.id):
+            valid, count = AuditEvent.verify_chain(self.inst.id)
         self.assertTrue(valid)
         self.assertGreaterEqual(count, 4)

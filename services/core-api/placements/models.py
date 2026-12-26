@@ -1,6 +1,7 @@
 import uuid
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from students.models import StudentProfile
@@ -41,6 +42,12 @@ class PlacementDrive(TenantScopedModel):
     class Meta:
         db_table = "placements_drive"
         ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["institution", "id"],
+                name="uniq_drive_inst_id",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.company_name} — {self.role_title}"
@@ -98,6 +105,21 @@ class DriveApplication(TenantScopedModel):
                 name="uniq_drive_application_student",
             ),
         ]
+
+    def clean(self) -> None:
+        super().clean()
+        if (
+            self.drive_id
+            and self.institution_id
+            and self.drive.institution_id != self.institution_id
+        ):
+            raise ValidationError("DriveApplication drive must belong to the same institution.")
+        if (
+            self.student_id
+            and self.institution_id
+            and self.student.institution_id != self.institution_id
+        ):
+            raise ValidationError("DriveApplication student must belong to the same institution.")
 
     @property
     def is_recruiter_visible(self) -> bool:

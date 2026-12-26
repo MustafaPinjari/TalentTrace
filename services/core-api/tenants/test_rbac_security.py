@@ -5,6 +5,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -21,6 +22,7 @@ from tenants.models import (
     MembershipStatus,
 )
 from tenants.permission_codes import ROLE_PERMISSIONS
+from tenants.rls import db_tenant_context
 
 User = get_user_model()
 
@@ -67,178 +69,180 @@ class ComprehensiveRbacAndSecurityIsolationTests(TestCase):
             email="dual@talenttrace.edu", password="Password!2026", full_name="Dual Context"
         )
 
-        self.m_a1 = InstitutionMembership.objects.create(
-            institution=self.inst_a, user=self.student_a1_user, role=MembershipRole.STUDENT
-        )
-        self.m_a2 = InstitutionMembership.objects.create(
-            institution=self.inst_a,
-            user=self.student_a2_user,
-            role=MembershipRole.STUDENT,
-            is_recruiter_visible=True,
-        )
-        self.m_tpo_a = InstitutionMembership.objects.create(
-            institution=self.inst_a, user=self.tpo_a_user, role=MembershipRole.TP_OFFICER
-        )
-        self.m_rec1 = InstitutionMembership.objects.create(
-            institution=self.inst_a, user=self.recruiter_a1_user, role=MembershipRole.RECRUITER
-        )
-        self.m_rec2 = InstitutionMembership.objects.create(
-            institution=self.inst_a, user=self.recruiter_a2_user, role=MembershipRole.RECRUITER
-        )
-        self.m_admin_a = InstitutionMembership.objects.create(
-            institution=self.inst_a,
-            user=self.admin_a_user,
-            role=MembershipRole.UNIVERSITY_ADMIN,
-        )
-        InstitutionMembership.objects.create(
-            institution=self.inst_b, user=self.tpo_b_user, role=MembershipRole.TP_OFFICER
-        )
-        InstitutionMembership.objects.create(
-            institution=self.inst_b, user=self.student_b_user, role=MembershipRole.STUDENT
-        )
-        InstitutionMembership.objects.create(
-            institution=self.inst_a, user=self.dual_user, role=MembershipRole.STUDENT
-        )
-        InstitutionMembership.objects.create(
-            institution=self.inst_b, user=self.dual_user, role=MembershipRole.TP_OFFICER
-        )
+        with db_tenant_context(self.inst_a.id):
+            self.m_a1 = InstitutionMembership.objects.create(
+                institution=self.inst_a, user=self.student_a1_user, role=MembershipRole.STUDENT
+            )
+            self.m_a2 = InstitutionMembership.objects.create(
+                institution=self.inst_a,
+                user=self.student_a2_user,
+                role=MembershipRole.STUDENT,
+                is_recruiter_visible=True,
+            )
+            self.m_tpo_a = InstitutionMembership.objects.create(
+                institution=self.inst_a, user=self.tpo_a_user, role=MembershipRole.TP_OFFICER
+            )
+            self.m_rec1 = InstitutionMembership.objects.create(
+                institution=self.inst_a, user=self.recruiter_a1_user, role=MembershipRole.RECRUITER
+            )
+            self.m_rec2 = InstitutionMembership.objects.create(
+                institution=self.inst_a, user=self.recruiter_a2_user, role=MembershipRole.RECRUITER
+            )
+            self.m_admin_a = InstitutionMembership.objects.create(
+                institution=self.inst_a,
+                user=self.admin_a_user,
+                role=MembershipRole.UNIVERSITY_ADMIN,
+            )
+            InstitutionMembership.objects.create(
+                institution=self.inst_a, user=self.dual_user, role=MembershipRole.STUDENT
+            )
 
-        # Profiles (a1 is PRIVATE/non-consented; a2 is CONSENTED)
-        self.prof_a1 = StudentProfile.objects.create(
-            institution=self.inst_a,
-            user=self.student_a1_user,
-            enrollment_number="ASEC001",
-            department="CSE",
-            cgpa=Decimal("7.80"),
-            is_recruiter_visible=False,
-        )
-        self.prof_a2 = StudentProfile.objects.create(
-            institution=self.inst_a,
-            user=self.student_a2_user,
-            enrollment_number="ASEC002",
-            department="ECE",
-            cgpa=Decimal("9.10"),
-            is_recruiter_visible=True,
-        )
-        self.prof_b = StudentProfile.objects.create(
-            institution=self.inst_b,
-            user=self.student_b_user,
-            enrollment_number="BSEC001",
-            department="IT",
-            cgpa=Decimal("8.20"),
-            is_recruiter_visible=True,
-        )
-        self.prof_dual_a = StudentProfile.objects.create(
-            institution=self.inst_a,
-            user=self.dual_user,
-            enrollment_number="ASEC099",
-            department="CSE",
-            cgpa=Decimal("8.40"),
-            is_recruiter_visible=False,
-        )
+            # Profiles (a1 is PRIVATE/non-consented; a2 is CONSENTED)
+            self.prof_a1 = StudentProfile.objects.create(
+                institution=self.inst_a,
+                user=self.student_a1_user,
+                enrollment_number="ASEC001",
+                department="CSE",
+                cgpa=Decimal("7.80"),
+                is_recruiter_visible=False,
+            )
+            self.prof_a2 = StudentProfile.objects.create(
+                institution=self.inst_a,
+                user=self.student_a2_user,
+                enrollment_number="ASEC002",
+                department="ECE",
+                cgpa=Decimal("9.10"),
+                is_recruiter_visible=True,
+            )
+            self.prof_dual_a = StudentProfile.objects.create(
+                institution=self.inst_a,
+                user=self.dual_user,
+                enrollment_number="ASEC099",
+                department="CSE",
+                cgpa=Decimal("8.40"),
+                is_recruiter_visible=False,
+            )
 
-        # Evidence artifacts
-        self.ev_a1_private = EvidenceArtifact.objects.create(
-            institution=self.inst_a,
-            user=self.student_a1_user,
-            student=self.prof_a1,
-            kind=EvidenceArtifact.Kind.REPOSITORY,
-            title="Private Repo A1",
-            summary="Private student evidence",
-            claimed_skills=["Python"],
-            verification_status=EvidenceArtifact.VerificationStatus.VERIFIED,
-        )
-        self.ev_a2_unverified = EvidenceArtifact.objects.create(
-            institution=self.inst_a,
-            user=self.student_a2_user,
-            student=self.prof_a2,
-            kind=EvidenceArtifact.Kind.PROJECT,
-            title="Unverified Draft A2",
-            summary="Draft awaiting review",
-            claimed_skills=["Django"],
-            verification_status=EvidenceArtifact.VerificationStatus.SUBMITTED,
-        )
-        self.ev_a2_verified = EvidenceArtifact.objects.create(
-            institution=self.inst_a,
-            user=self.student_a2_user,
-            student=self.prof_a2,
-            kind=EvidenceArtifact.Kind.PROJECT,
-            title="Verified Capstone A2",
-            summary="Verified microservice",
-            claimed_skills=["Django"],
-            verification_status=EvidenceArtifact.VerificationStatus.VERIFIED,
-        )
-        self.ev_b = EvidenceArtifact.objects.create(
-            institution=self.inst_b,
-            user=self.student_b_user,
-            student=self.prof_b,
-            kind=EvidenceArtifact.Kind.REPOSITORY,
-            title="Beta Repo",
-            summary="Beta tenant evidence",
-            claimed_skills=["Go"],
-            verification_status=EvidenceArtifact.VerificationStatus.VERIFIED,
-        )
+            # Evidence artifacts
+            self.ev_a1_private = EvidenceArtifact.objects.create(
+                institution=self.inst_a,
+                user=self.student_a1_user,
+                student=self.prof_a1,
+                kind=EvidenceArtifact.Kind.REPOSITORY,
+                title="Private Repo A1",
+                summary="Private student evidence",
+                claimed_skills=["Python"],
+                verification_status=EvidenceArtifact.VerificationStatus.VERIFIED,
+            )
+            self.ev_a2_unverified = EvidenceArtifact.objects.create(
+                institution=self.inst_a,
+                user=self.student_a2_user,
+                student=self.prof_a2,
+                kind=EvidenceArtifact.Kind.PROJECT,
+                title="Unverified Draft A2",
+                summary="Draft awaiting review",
+                claimed_skills=["Django"],
+                verification_status=EvidenceArtifact.VerificationStatus.SUBMITTED,
+            )
+            self.ev_a2_verified = EvidenceArtifact.objects.create(
+                institution=self.inst_a,
+                user=self.student_a2_user,
+                student=self.prof_a2,
+                kind=EvidenceArtifact.Kind.PROJECT,
+                title="Verified Capstone A2",
+                summary="Verified microservice",
+                claimed_skills=["Django"],
+                verification_status=EvidenceArtifact.VerificationStatus.VERIFIED,
+            )
 
-        # Competencies (a2 has one verified skill and one internal GAP)
-        SkillCompetency.objects.create(
-            institution=self.inst_a,
-            user=self.student_a2_user,
-            student=self.prof_a2,
-            skill_name="Django",
-            verification_state=SkillCompetency.VerificationState.VERIFIED,
-            confidence_score=90,
-        )
-        SkillCompetency.objects.create(
-            institution=self.inst_a,
-            user=self.student_a2_user,
-            student=self.prof_a2,
-            skill_name="Kubernetes",
-            verification_state=SkillCompetency.VerificationState.GAP,
-            confidence_score=0,
-        )
+            # Competencies (a2 has one verified skill and one internal GAP)
+            SkillCompetency.objects.create(
+                institution=self.inst_a,
+                user=self.student_a2_user,
+                student=self.prof_a2,
+                skill_name="Django",
+                verification_state=SkillCompetency.VerificationState.VERIFIED,
+                confidence_score=90,
+            )
+            SkillCompetency.objects.create(
+                institution=self.inst_a,
+                user=self.student_a2_user,
+                student=self.prof_a2,
+                skill_name="Kubernetes",
+                verification_state=SkillCompetency.VerificationState.GAP,
+                confidence_score=0,
+            )
 
-        # Drives & Applications
-        self.drive_rec1_open = PlacementDrive.objects.create(
-            institution=self.inst_a,
-            company_name="CloudCorp",
-            role_title="Platform Intern",
-            required_skills=["Django"],
-            min_cgpa=Decimal("7.50"),
-            created_by=self.recruiter_a1_user,
-            is_recruiter_visible=True,
-        )
-        self.drive_rec2_private = PlacementDrive.objects.create(
-            institution=self.inst_a,
-            company_name="SecretLabs",
-            role_title="Stealth Engineer",
-            required_skills=["Rust"],
-            min_cgpa=Decimal("8.00"),
-            created_by=self.recruiter_a2_user,
-            is_recruiter_visible=False,
-        )
-        self.drive_b = PlacementDrive.objects.create(
-            institution=self.inst_b,
-            company_name="BetaSystems",
-            role_title="Backend",
-            required_skills=["Go"],
-            min_cgpa=Decimal("7.00"),
-            created_by=self.tpo_b_user,
-        )
+            # Drives & Applications
+            self.drive_rec1_open = PlacementDrive.objects.create(
+                institution=self.inst_a,
+                company_name="CloudCorp",
+                role_title="Platform Intern",
+                required_skills=["Django"],
+                min_cgpa=Decimal("7.50"),
+                created_by=self.recruiter_a1_user,
+                is_recruiter_visible=True,
+            )
+            self.drive_rec2_private = PlacementDrive.objects.create(
+                institution=self.inst_a,
+                company_name="SecretLabs",
+                role_title="Stealth Engineer",
+                required_skills=["Rust"],
+                min_cgpa=Decimal("8.00"),
+                created_by=self.recruiter_a2_user,
+                is_recruiter_visible=False,
+            )
+            self.app_a1_pending = DriveApplication.objects.create(
+                institution=self.inst_a,
+                drive=self.drive_rec1_open,
+                user=self.student_a1_user,
+                student=self.prof_a1,
+                human_decision=DriveApplication.HumanDecision.PENDING,
+            )
+            self.app_a2_approved = DriveApplication.objects.create(
+                institution=self.inst_a,
+                drive=self.drive_rec1_open,
+                user=self.student_a2_user,
+                student=self.prof_a2,
+                human_decision=DriveApplication.HumanDecision.APPROVED,
+            )
 
-        self.app_a1_pending = DriveApplication.objects.create(
-            institution=self.inst_a,
-            drive=self.drive_rec1_open,
-            user=self.student_a1_user,
-            student=self.prof_a1,
-            human_decision=DriveApplication.HumanDecision.PENDING,
-        )
-        self.app_a2_approved = DriveApplication.objects.create(
-            institution=self.inst_a,
-            drive=self.drive_rec1_open,
-            user=self.student_a2_user,
-            student=self.prof_a2,
-            human_decision=DriveApplication.HumanDecision.APPROVED,
-        )
+        with db_tenant_context(self.inst_b.id):
+            InstitutionMembership.objects.create(
+                institution=self.inst_b, user=self.tpo_b_user, role=MembershipRole.TP_OFFICER
+            )
+            InstitutionMembership.objects.create(
+                institution=self.inst_b, user=self.student_b_user, role=MembershipRole.STUDENT
+            )
+            InstitutionMembership.objects.create(
+                institution=self.inst_b, user=self.dual_user, role=MembershipRole.TP_OFFICER
+            )
+            self.prof_b = StudentProfile.objects.create(
+                institution=self.inst_b,
+                user=self.student_b_user,
+                enrollment_number="BSEC001",
+                department="IT",
+                cgpa=Decimal("8.20"),
+                is_recruiter_visible=True,
+            )
+            self.ev_b = EvidenceArtifact.objects.create(
+                institution=self.inst_b,
+                user=self.student_b_user,
+                student=self.prof_b,
+                kind=EvidenceArtifact.Kind.REPOSITORY,
+                title="Beta Repo",
+                summary="Beta tenant evidence",
+                claimed_skills=["Go"],
+                verification_status=EvidenceArtifact.VerificationStatus.VERIFIED,
+            )
+            self.drive_b = PlacementDrive.objects.create(
+                institution=self.inst_b,
+                company_name="BetaSystems",
+                role_title="Backend",
+                required_skills=["Go"],
+                min_cgpa=Decimal("7.00"),
+                created_by=self.tpo_b_user,
+            )
 
     def test_student_isolation_and_protected_academic_fields(self) -> None:
         self.client.force_authenticate(user=self.student_a1_user)
@@ -261,7 +265,8 @@ class ComprehensiveRbacAndSecurityIsolationTests(TestCase):
             {"cgpa": "9.99", "department": "AI", "github_username": "a1-real"},
             format="json",
         )
-        self.prof_a1.refresh_from_db()
+        with db_tenant_context(self.inst_a.id):
+            self.prof_a1.refresh_from_db()
         self.assertEqual(self.prof_a1.cgpa, Decimal("7.80"))
         self.assertEqual(self.prof_a1.department, "CSE")
         self.assertEqual(self.prof_a1.github_username, "a1-real")
@@ -388,11 +393,17 @@ class ComprehensiveRbacAndSecurityIsolationTests(TestCase):
             ).status_code,
             status.HTTP_403_FORBIDDEN,
         )
+        # PostgreSQL RLS hides cross-tenant object existence (404); SQLite app RBAC rejects 403
+        expected_cross_obj = (
+            status.HTTP_404_NOT_FOUND
+            if connection.vendor == "postgresql"
+            else status.HTTP_403_FORBIDDEN
+        )
         self.assertEqual(
             self.client.get(
                 f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{self.ev_b.id}/"
             ).status_code,
-            status.HTTP_403_FORBIDDEN,
+            expected_cross_obj,
         )
         # TPO cannot impersonate student actions or assign memberships
         self.assertEqual(
@@ -449,17 +460,18 @@ class ComprehensiveRbacAndSecurityIsolationTests(TestCase):
         )
 
         # Audit events are immutable via ORM .save()
-        ev = AuditEvent.record(
-            institution=self.inst_a,
-            actor=self.admin_a_user,
-            action="governance.check",
-            entity_type="Institution",
-            entity_id=str(self.inst_a.id),
-            summary="Verified governance snapshot",
-        )
-        ev.summary = "Attempt silent alteration"
-        with self.assertRaises(ValidationError):
-            ev.save()
+        with db_tenant_context(self.inst_a.id):
+            ev = AuditEvent.record(
+                institution=self.inst_a,
+                actor=self.admin_a_user,
+                action="governance.check",
+                entity_type="Institution",
+                entity_id=str(self.inst_a.id),
+                summary="Verified governance snapshot",
+            )
+            ev.summary = "Attempt silent alteration"
+            with self.assertRaises(ValidationError):
+                ev.save()
 
     def test_multi_institution_role_switching_dashboards_and_rbac_endpoint(self) -> None:
         self.client.force_authenticate(user=self.dual_user)
@@ -526,7 +538,8 @@ class ComprehensiveRbacAndSecurityIsolationTests(TestCase):
         self.assertIn(MembershipRole.UNIVERSITY_ADMIN, rbac_admin.data["roles"])
 
         # Inactive membership cannot query dashboard
-        self.m_a1.deactivate(MembershipStatus.INACTIVE)
+        with db_tenant_context(self.inst_a.id):
+            self.m_a1.deactivate(MembershipStatus.INACTIVE)
         self.client.force_authenticate(user=self.student_a1_user)
         self.assertEqual(
             self.client.get(
@@ -571,13 +584,17 @@ class ComprehensiveRbacAndSecurityIsolationTests(TestCase):
             f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/analyze/"
         )
         self.assertEqual(analyze_res.status_code, status.HTTP_200_OK)
-        fastapi_comp = SkillCompetency.objects.get(
-            institution=self.inst_a, student=self.prof_a2, skill_name="FastAPI"
-        )
-        self.assertEqual(fastapi_comp.verification_state, SkillCompetency.VerificationState.AI_INFERRED)
-        self.assertTrue(
-            CompetencyHistory.objects.filter(competency=fastapi_comp).exists()
-        )
+        with db_tenant_context(self.inst_a.id):
+            fastapi_comp = SkillCompetency.objects.get(
+                institution=self.inst_a, student=self.prof_a2, skill_name="FastAPI"
+            )
+            self.assertEqual(
+                fastapi_comp.verification_state,
+                SkillCompetency.VerificationState.AI_INFERRED,
+            )
+            self.assertTrue(
+                CompetencyHistory.objects.filter(competency=fastapi_comp).exists()
+            )
 
         # Unverified ai_inferred skill is still hidden from recruiters
         self.client.force_authenticate(user=self.recruiter_a1_user)

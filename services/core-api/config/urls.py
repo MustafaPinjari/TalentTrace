@@ -1,5 +1,6 @@
 """URL configuration for TalentTrace Core API."""
 
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import (
@@ -27,7 +28,7 @@ class HealthCheckView(APIView):
 
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
+    *( [path("admin/", admin.site.urls)] if getattr(settings, "DJANGO_ENABLE_ADMIN", False) else [] ),
     path("api/v1/health/", HealthCheckView.as_view(), name="health-check"),
     path("api/v1/accounts/", include("accounts.urls")),
     path("api/v1/tenants/", include("tenants.urls")),

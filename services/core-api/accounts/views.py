@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 
 from audit.models import AuditEvent
 from tenants.models import InstitutionMembership
+from tenants.rls import db_tenant_context, db_user_context, set_db_user_context
 
 from .models import User, UserManager
 from .serializers import LoginSerializer, UserProfileSerializer
@@ -19,25 +20,26 @@ def _record_auth_audit(user, action: str, summary: str) -> None:
     """Logs auth security events per active institution without storing secrets/tokens."""
     if user is None:
         return
-    memberships = (
-        InstitutionMembership.objects.active()
-        .select_related("institution")
-        .filter(user=user)
-    )
-    seen_institutions = set()
-    for m in memberships:
-        if m.institution_id in seen_institutions:
-            continue
-        seen_institutions.add(m.institution_id)
-        AuditEvent.record(
-            institution=m.institution,
-            actor=user,
-            actor_type=AuditEvent.ActorType.USER,
-            action=action,
-            entity_type="User",
-            entity_id=str(user.id),
-            summary=summary,
+    with db_user_context(user_id=user.id, user_email=user.email):
+        institutions = list(
+            {
+                m.institution_id: m.institution
+                for m in InstitutionMembership.objects.active()
+                .select_related("institution")
+                .filter(user=user)
+            }.values()
         )
+    for inst in institutions:
+        with db_tenant_context(inst.id, user_id=user.id, user_email=user.email):
+            AuditEvent.record(
+                institution=inst,
+                actor=user,
+                actor_type=AuditEvent.ActorType.USER,
+                action=action,
+                entity_type="User",
+                entity_id=str(user.id),
+                summary=summary,
+            )
 
 
 class DetailResponseSerializer(serializers.Serializer):
@@ -103,6 +105,7 @@ class EmailLoginView(APIView):
             "account.login_succeeded",
             "Authenticated interactive session.",
         )
+        set_db_user_context(user_id=user.id, user_email=user.email)
         return Response(
             UserProfileSerializer(user).data,
             status=status.HTTP_200_OK,
@@ -134,9 +137,11 @@ class CurrentUserProfileView(APIView):
     serializer_class = UserProfileSerializer
 
     def get(self, request):
+        set_db_user_context(user_id=request.user.id, user_email=request.user.email)
         return Response(self.serializer_class(request.user).data)
 
     def patch(self, request):
+        set_db_user_context(user_id=request.user.id, user_email=request.user.email)
         serializer = self.serializer_class(
             request.user, data=request.data, partial=True
         )

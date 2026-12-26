@@ -17,6 +17,7 @@ from .permissions import (
     IsScopedRecruiterOrInstitutionStaff,
     IsStudentSelfOrInstitutionStaff,
 )
+from .rls import set_db_user_context
 from .scoping import TenantScopedViewMixin, resolve_verified_membership
 from .serializers import (
     InstitutionMembershipSerializer,
@@ -46,6 +47,7 @@ class MyInstitutionsListView(APIView):
         responses=InstitutionSerializer(many=True),
     )
     def get(self, request):
+        set_db_user_context(user_id=request.user.id, user_email=request.user.email)
         institutions = Institution.objects.filter(
             memberships__user=request.user,
             memberships__is_active=True,

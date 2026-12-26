@@ -1,6 +1,9 @@
 """Django settings for TalentTrace Core API."""
 
+import hashlib
+import os
 from pathlib import Path
+import sys
 
 import environ
 
@@ -20,6 +23,16 @@ SECRET_KEY = env(
     "DJANGO_SECRET_KEY",
     default="django-insecure-replace-in-local-env",
 )
+
+RLS_CONTEXT_SIGNING_KEY = env("TALENTTRACE_RLS_SIGNING_KEY", default="")
+if not RLS_CONTEXT_SIGNING_KEY:
+    # Isolated fallback preserves existing .env without exposing secrets;
+    # production deployments should provision an independent TALENTTRACE_RLS_SIGNING_KEY.
+    RLS_CONTEXT_SIGNING_KEY = hashlib.sha256(
+        f"{SECRET_KEY}:talenttrace-rls-context-v1".encode("utf-8")
+    ).hexdigest()
+
+DJANGO_ENABLE_ADMIN = env.bool("DJANGO_ENABLE_ADMIN", default=False)
 
 DEBUG = env("DJANGO_DEBUG")
 ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS")
@@ -53,6 +66,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "tenants.middleware.TenantRlsContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -78,7 +92,51 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 # PostgreSQL 16 (local native installation) configured via environment variables.
+def resolve_postgres_credentials(
+    *,
+    runtime_user: str,
+    runtime_password: str,
+    migration_user: str = "",
+    migration_password: str = "",
+    test_user: str = "",
+    test_password: str = "",
+    argv: list[str] | None = None,
+) -> tuple[str, str, str]:
+    """Selects separated PostgreSQL credentials for runtime, migrations, or test execution.
+
+    Preserves single-credential local setups when optional POSTGRES_MIGRATION_* /
+    POSTGRES_TEST_* variables are unset.
+    """
+    args = argv if argv is not None else sys.argv
+    subcommand = args[1] if len(args) > 1 else ""
+    migration_commands = {
+        "migrate",
+        "makemigrations",
+        "squashmigrations",
+        "sync_rls_signing_key",
+    }
+
+    if subcommand == "test" or os.environ.get("TALENTTRACE_USE_TEST_DB_ROLE") == "1":
+        if test_user:
+            pw = test_password if test_user != runtime_user else (test_password or runtime_password)
+            return test_user, pw, "test"
+        if migration_user:
+            pw = migration_password if migration_user != runtime_user else (migration_password or runtime_password)
+            return migration_user, pw, "migration_fallback"
+
+    if (
+        subcommand in migration_commands
+        or os.environ.get("TALENTTRACE_USE_MIGRATION_DB_ROLE") == "1"
+    ):
+        if migration_user:
+            pw = migration_password if migration_user != runtime_user else (migration_password or runtime_password)
+            return migration_user, pw, "migration"
+
+    return runtime_user, runtime_password, "runtime"
+
+
 if env("DATABASE_URL", default=""):
+    POSTGRES_CREDENTIAL_PROFILE = "url"
     DATABASES = {
         "default": env.db("DATABASE_URL"),
     }
@@ -90,12 +148,21 @@ else:
     if pg_sslmode:
         pg_options["sslmode"] = pg_sslmode
 
+    active_pg_user, active_pg_password, POSTGRES_CREDENTIAL_PROFILE = resolve_postgres_credentials(
+        runtime_user=env("POSTGRES_USER", default="talenttrace"),
+        runtime_password=env("POSTGRES_PASSWORD", default="replace-with-local-password"),
+        migration_user=env("POSTGRES_MIGRATION_USER", default=""),
+        migration_password=env("POSTGRES_MIGRATION_PASSWORD", default=""),
+        test_user=env("POSTGRES_TEST_USER", default=""),
+        test_password=env("POSTGRES_TEST_PASSWORD", default=""),
+    )
+
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
             "NAME": env("POSTGRES_DB", default="talenttrace_dev"),
-            "USER": env("POSTGRES_USER", default="talenttrace"),
-            "PASSWORD": env("POSTGRES_PASSWORD", default="replace-with-local-password"),
+            "USER": active_pg_user,
+            "PASSWORD": active_pg_password,
             "HOST": env("POSTGRES_HOST", default="localhost"),
             "PORT": env("POSTGRES_PORT", default="5432"),
             "CONN_MAX_AGE": 60,

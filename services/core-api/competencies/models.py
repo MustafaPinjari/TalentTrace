@@ -1,6 +1,7 @@
 import uuid
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from evidence.models import EvidenceArtifact
@@ -25,6 +26,10 @@ class CompetencyTaxonomy(TenantScopedModel):
             models.UniqueConstraint(
                 fields=["institution", "skill_name"],
                 name="uniq_taxonomy_institution_skill",
+            ),
+            models.UniqueConstraint(
+                fields=["institution", "id"],
+                name="uniq_taxonomy_inst_id",
             ),
         ]
 
@@ -114,7 +119,26 @@ class SkillCompetency(TenantScopedModel):
                 fields=["institution", "student", "skill_name"],
                 name="uniq_competency_student_skill",
             ),
+            models.UniqueConstraint(
+                fields=["institution", "id"],
+                name="uniq_competency_inst_id",
+            ),
         ]
+
+    def clean(self) -> None:
+        super().clean()
+        if (
+            self.student_id
+            and self.institution_id
+            and self.student.institution_id != self.institution_id
+        ):
+            raise ValidationError("SkillCompetency student must belong to the same institution.")
+        if (
+            self.taxonomy_item_id
+            and self.institution_id
+            and self.taxonomy_item.institution_id != self.institution_id
+        ):
+            raise ValidationError("SkillCompetency taxonomy item must belong to the same institution.")
 
     @property
     def is_recruiter_visible(self) -> bool:
@@ -156,6 +180,15 @@ class CompetencyHistory(TenantScopedModel):
     class Meta:
         db_table = "competencies_history"
         ordering = ["-created_at"]
+
+    def clean(self) -> None:
+        super().clean()
+        if (
+            self.competency_id
+            and self.institution_id
+            and self.competency.institution_id != self.institution_id
+        ):
+            raise ValidationError("CompetencyHistory competency must belong to the same institution.")
 
     @property
     def is_recruiter_visible(self) -> bool:

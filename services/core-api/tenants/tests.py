@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.test import RequestFactory, TestCase
 from django.utils import timezone
 from rest_framework import status
@@ -16,6 +17,7 @@ from tenants.models import (
     MembershipRole,
     MembershipStatus,
 )
+from tenants.rls import db_tenant_context, db_user_context
 from tenants.scoping import resolve_verified_membership, scope_queryset_for_membership
 
 User = get_user_model()
@@ -45,39 +47,43 @@ class MultiTenantModelsAndScopingTests(TestCase):
         self.factory = RequestFactory()
 
     def test_single_user_can_hold_different_roles_across_multiple_institutions(self) -> None:
-        m_alpha = InstitutionMembership.objects.create(
-            institution=self.inst_alpha,
-            user=self.multi_user,
-            role=MembershipRole.STUDENT,
-        )
-        m_beta = InstitutionMembership.objects.create(
-            institution=self.inst_beta,
-            user=self.multi_user,
-            role=MembershipRole.TP_OFFICER,
-        )
-        self.assertEqual(self.multi_user.institution_memberships.count(), 2)
+        with db_tenant_context(self.inst_alpha.id):
+            m_alpha = InstitutionMembership.objects.create(
+                institution=self.inst_alpha,
+                user=self.multi_user,
+                role=MembershipRole.STUDENT,
+            )
+        with db_tenant_context(self.inst_beta.id):
+            m_beta = InstitutionMembership.objects.create(
+                institution=self.inst_beta,
+                user=self.multi_user,
+                role=MembershipRole.TP_OFFICER,
+            )
+        with db_user_context(user_id=self.multi_user.id, user_email=self.multi_user.email):
+            self.assertEqual(self.multi_user.institution_memberships.count(), 2)
         self.assertEqual(m_alpha.role, MembershipRole.STUDENT)
         self.assertEqual(m_beta.role, MembershipRole.TP_OFFICER)
 
     def test_inactive_membership_excluded_from_active_manager_and_scoping(self) -> None:
-        membership = InstitutionMembership.objects.create(
-            institution=self.inst_alpha,
-            user=self.multi_user,
-            role=MembershipRole.STUDENT,
-        )
-        self.assertTrue(membership.is_effective)
-        self.assertEqual(InstitutionMembership.objects.active().count(), 1)
+        with db_tenant_context(self.inst_alpha.id):
+            membership = InstitutionMembership.objects.create(
+                institution=self.inst_alpha,
+                user=self.multi_user,
+                role=MembershipRole.STUDENT,
+            )
+            self.assertTrue(membership.is_effective)
+            self.assertEqual(InstitutionMembership.objects.active().count(), 1)
 
-        membership.deactivate(MembershipStatus.INACTIVE)
-        membership.refresh_from_db()
-        self.assertFalse(membership.is_effective)
-        self.assertEqual(InstitutionMembership.objects.active().count(), 0)
-        self.assertEqual(
-            scope_queryset_for_membership(
-                InstitutionMembership.objects.all(), membership
-            ).count(),
-            0,
-        )
+            membership.deactivate(MembershipStatus.INACTIVE)
+            membership.refresh_from_db()
+            self.assertFalse(membership.is_effective)
+            self.assertEqual(InstitutionMembership.objects.active().count(), 0)
+            self.assertEqual(
+                scope_queryset_for_membership(
+                    InstitutionMembership.objects.all(), membership
+                ).count(),
+                0,
+            )
 
     def test_invitation_lifecycle_and_validations(self) -> None:
         invited_user = User.objects.create_user(
@@ -89,12 +95,13 @@ class MultiTenantModelsAndScopingTests(TestCase):
             password="Password!2026",
         )
 
-        invitation, raw_token = InstitutionInvitation.issue(
-            institution=self.inst_alpha,
-            email="Invitee@Alpha.Example.Edu",
-            role=MembershipRole.TP_OFFICER,
-            invited_by=self.multi_user,
-        )
+        with db_tenant_context(self.inst_alpha.id):
+            invitation, raw_token = InstitutionInvitation.issue(
+                institution=self.inst_alpha,
+                email="Invitee@Alpha.Example.Edu",
+                role=MembershipRole.TP_OFFICER,
+                invited_by=self.multi_user,
+            )
         self.assertEqual(
             invitation.token_hash, InstitutionInvitation.hash_token(raw_token)
         )
@@ -104,19 +111,21 @@ class MultiTenantModelsAndScopingTests(TestCase):
             invitation.accept(other_user)
 
         membership = invitation.accept(invited_user)
-        invitation.refresh_from_db()
+        with db_tenant_context(self.inst_alpha.id):
+            invitation.refresh_from_db()
         self.assertEqual(invitation.status, InvitationStatus.ACCEPTED)
         self.assertTrue(membership.is_effective)
         self.assertEqual(membership.role, MembershipRole.TP_OFFICER)
 
         # Expired invitation cannot be accepted
-        expired_inv, _ = InstitutionInvitation.issue(
-            institution=self.inst_beta,
-            email="other@beta.example.edu",
-            role=MembershipRole.RECRUITER,
-        )
-        expired_inv.expires_at = timezone.now() - timedelta(hours=1)
-        expired_inv.save(update_fields=["expires_at"])
+        with db_tenant_context(self.inst_beta.id):
+            expired_inv, _ = InstitutionInvitation.issue(
+                institution=self.inst_beta,
+                email="other@beta.example.edu",
+                role=MembershipRole.RECRUITER,
+            )
+            expired_inv.expires_at = timezone.now() - timedelta(hours=1)
+            expired_inv.save(update_fields=["expires_at"])
         with self.assertRaises(ValidationError):
             expired_inv.accept(
                 User.objects.create_user(
@@ -126,11 +135,12 @@ class MultiTenantModelsAndScopingTests(TestCase):
             )
 
     def test_client_supplied_tenant_selector_is_never_trusted_without_membership(self) -> None:
-        InstitutionMembership.objects.create(
-            institution=self.inst_alpha,
-            user=self.multi_user,
-            role=MembershipRole.STUDENT,
-        )
+        with db_tenant_context(self.inst_alpha.id):
+            InstitutionMembership.objects.create(
+                institution=self.inst_alpha,
+                user=self.multi_user,
+                role=MembershipRole.STUDENT,
+            )
 
         # Spoofing Beta's UUID in X-Institution-Id is denied
         req = self.factory.get(
@@ -142,11 +152,12 @@ class MultiTenantModelsAndScopingTests(TestCase):
             resolve_verified_membership(req)
 
         # Ambiguous multi-institution user without selector is denied
-        InstitutionMembership.objects.create(
-            institution=self.inst_beta,
-            user=self.multi_user,
-            role=MembershipRole.TP_OFFICER,
-        )
+        with db_tenant_context(self.inst_beta.id):
+            InstitutionMembership.objects.create(
+                institution=self.inst_beta,
+                user=self.multi_user,
+                role=MembershipRole.TP_OFFICER,
+            )
         req_ambiguous = self.factory.get("/api/v1/tenants/institutions/")
         req_ambiguous.user = self.multi_user
         with self.assertRaises(PermissionDenied):
@@ -198,39 +209,41 @@ class TenantAPIPermissionAndIsolationTests(TestCase):
             email="outsider@example.edu", password="Password!2026"
         )
 
-        self.m_admin_a = InstitutionMembership.objects.create(
-            institution=self.inst_a,
-            user=self.admin_a,
-            role=MembershipRole.UNIVERSITY_ADMIN,
-        )
-        self.m_officer_a = InstitutionMembership.objects.create(
-            institution=self.inst_a,
-            user=self.officer_a,
-            role=MembershipRole.TP_OFFICER,
-            is_recruiter_visible=True,
-        )
-        self.m_student_a1 = InstitutionMembership.objects.create(
-            institution=self.inst_a,
-            user=self.student_a1,
-            role=MembershipRole.STUDENT,
-            is_recruiter_visible=False,
-        )
-        self.m_student_a2 = InstitutionMembership.objects.create(
-            institution=self.inst_a,
-            user=self.student_a2,
-            role=MembershipRole.STUDENT,
-            is_recruiter_visible=True,
-        )
-        self.m_recruiter_a = InstitutionMembership.objects.create(
-            institution=self.inst_a,
-            user=self.recruiter_a,
-            role=MembershipRole.RECRUITER,
-        )
-        self.m_admin_b = InstitutionMembership.objects.create(
-            institution=self.inst_b,
-            user=self.admin_b,
-            role=MembershipRole.UNIVERSITY_ADMIN,
-        )
+        with db_tenant_context(self.inst_a.id):
+            self.m_admin_a = InstitutionMembership.objects.create(
+                institution=self.inst_a,
+                user=self.admin_a,
+                role=MembershipRole.UNIVERSITY_ADMIN,
+            )
+            self.m_officer_a = InstitutionMembership.objects.create(
+                institution=self.inst_a,
+                user=self.officer_a,
+                role=MembershipRole.TP_OFFICER,
+                is_recruiter_visible=True,
+            )
+            self.m_student_a1 = InstitutionMembership.objects.create(
+                institution=self.inst_a,
+                user=self.student_a1,
+                role=MembershipRole.STUDENT,
+                is_recruiter_visible=False,
+            )
+            self.m_student_a2 = InstitutionMembership.objects.create(
+                institution=self.inst_a,
+                user=self.student_a2,
+                role=MembershipRole.STUDENT,
+                is_recruiter_visible=True,
+            )
+            self.m_recruiter_a = InstitutionMembership.objects.create(
+                institution=self.inst_a,
+                user=self.recruiter_a,
+                role=MembershipRole.RECRUITER,
+            )
+        with db_tenant_context(self.inst_b.id):
+            self.m_admin_b = InstitutionMembership.objects.create(
+                institution=self.inst_b,
+                user=self.admin_b,
+                role=MembershipRole.UNIVERSITY_ADMIN,
+            )
 
     def test_student_can_access_only_own_records_within_institution(self) -> None:
         self.client.force_authenticate(user=self.student_a1)
@@ -372,7 +385,13 @@ class TenantAPIPermissionAndIsolationTests(TestCase):
             {"role": MembershipRole.STUDENT},
             format="json",
         )
-        self.assertEqual(cross_obj_res.status_code, status.HTTP_403_FORBIDDEN)
+        # PostgreSQL RLS hides cross-tenant object existence (404); app RBAC denies 403
+        expected_cross_obj_status = (
+            status.HTTP_404_NOT_FOUND
+            if connection.vendor == "postgresql"
+            else status.HTTP_403_FORBIDDEN
+        )
+        self.assertEqual(cross_obj_res.status_code, expected_cross_obj_status)
 
     def test_deactivated_membership_and_conflicting_headers_are_denied(self) -> None:
         self.client.force_authenticate(user=self.officer_a)
@@ -385,7 +404,8 @@ class TenantAPIPermissionAndIsolationTests(TestCase):
         self.assertEqual(conflict_res.status_code, status.HTTP_403_FORBIDDEN)
 
         # Deactivating officer_a's membership immediately revokes API access
-        self.m_officer_a.deactivate(MembershipStatus.REVOKED)
+        with db_tenant_context(self.inst_a.id):
+            self.m_officer_a.deactivate(MembershipStatus.REVOKED)
         revoked_res = self.client.get(
             f"/api/v1/tenants/institutions/{self.inst_a.id}/memberships/"
         )

@@ -46,6 +46,12 @@ PERMISSION_DEFINITIONS: tuple[PermissionDefinition, ...] = (
         "Update own student portfolio links, bio, and recruiter visibility consent.",
     ),
     PermissionDefinition(
+        "student.profile.manage",
+        "student_profile",
+        "manage",
+        "Onboard students, update academic standing, verify education records, and manage departments/imports.",
+    ),
+    PermissionDefinition(
         "evidence.submit",
         "evidence",
         "submit",
@@ -221,6 +227,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "dashboard.view",
             "student.profile.view",
             "student.profile.view_all",
+            "student.profile.manage",
             "evidence.view",
             "evidence.analyze",
             "evidence.review",

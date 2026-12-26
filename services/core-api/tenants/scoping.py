@@ -12,6 +12,7 @@ from typing import Any
 from rest_framework.exceptions import PermissionDenied
 
 from .models import InstitutionMembership, MembershipRole
+from .rls import set_db_tenant_context, set_db_user_context
 
 
 def _parse_uuid(raw_value: Any, label: str) -> uuid.UUID:
@@ -85,8 +86,14 @@ def resolve_verified_membership(
     cache_key = (user.id, selected_id)
     cached = getattr(request, "_verified_membership_cache", None)
     if cached is not None and cached[0] == cache_key:
+        set_db_tenant_context(
+            cached[1].institution_id,
+            user_id=user.id,
+            user_email=getattr(user, "email", ""),
+        )
         return cached[1]
 
+    set_db_user_context(user_id=user.id, user_email=getattr(user, "email", ""))
     active_memberships = InstitutionMembership.objects.active().select_related(
         "institution", "user"
     ).filter(user=user)
@@ -109,6 +116,11 @@ def resolve_verified_membership(
             )
         membership = candidates[0]
 
+    set_db_tenant_context(
+        membership.institution_id,
+        user_id=user.id,
+        user_email=getattr(user, "email", ""),
+    )
     request._verified_membership_cache = (cache_key, membership)
     return membership
 

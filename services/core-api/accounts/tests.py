@@ -6,6 +6,7 @@ from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
 from tenants.models import Institution, InstitutionMembership, MembershipRole
+from tenants.rls import db_tenant_context
 
 User = get_user_model()
 
@@ -95,9 +96,10 @@ class CustomUserModelAndAuthTests(TestCase):
             email="sec.auth@example.edu",
             password="ValidPassword!2026",
         )
-        InstitutionMembership.objects.create(
-            institution=inst, user=user, role=MembershipRole.STUDENT
-        )
+        with db_tenant_context(inst.id):
+            InstitutionMembership.objects.create(
+                institution=inst, user=user, role=MembershipRole.STUDENT
+            )
 
         # Failed login records failed audit without exposing password
         bad = self.client.post(
@@ -126,13 +128,15 @@ class CustomUserModelAndAuthTests(TestCase):
             status.HTTP_403_FORBIDDEN,
         )
 
-        actions = list(
-            AuditEvent.objects.filter(institution=inst).values_list("action", flat=True)
-        )
+        with db_tenant_context(inst.id):
+            actions = list(
+                AuditEvent.objects.filter(institution=inst).values_list("action", flat=True)
+            )
+            events = list(AuditEvent.objects.filter(institution=inst))
         self.assertIn("account.login_failed", actions)
         self.assertIn("account.login_succeeded", actions)
         self.assertIn("account.logout", actions)
-        for ev in AuditEvent.objects.filter(institution=inst):
+        for ev in events:
             self.assertNotIn("ValidPassword!2026", ev.summary)
             self.assertNotIn("WrongPassword123", ev.summary)
 

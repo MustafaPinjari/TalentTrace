@@ -1,0 +1,11 @@
+-- PostgreSQL 16 Row-Level Security (RLS) & Signed Context Trust reference script.
+-- Applied automatically via:
+--   - tenants/migrations/0002_postgresql_rls_policies.py
+--   - tenants/migrations/0003_relational_integrity_and_rls.py
+--   - tenants/migrations/0004_signed_rls_context_trust.py
+-- Reference script only; do NOT weaken FORCE ROW LEVEL SECURITY or remove HMAC signature checks.
+
+-- Current active PostgreSQL functions verify HMAC-SHA256 signatures over:
+--   tenant_id | user_id | lower(user_email) | pg_backend_pid() | transaction_timestamp()
+-- inside `rls_internal.verify_rls_signature()` (SECURITY DEFINER, SET search_path = pg_catalog, rls_internal, public).
+-- Unsigned raw `set_config('app.current_tenant_id', ...)` calls fail closed and return NULL.

@@ -1,6 +1,6 @@
--- PostgreSQL 16/19 append-only enforcement triggers for audit_event.
--- Apply once to PostgreSQL after running Django migrations:
---   psql -U talenttrace -d talenttrace_dev -p 5433 -f services/core-api/audit/postgres_triggers.sql
+-- PostgreSQL 16 append-only enforcement triggers for audit_event.
+-- Verified installed on PostgreSQL 16.15 (127.0.0.1:5432, database talenttrace):
+--   psql -U talenttrace_user -d talenttrace -h 127.0.0.1 -p 5432 -f services/core-api/audit/postgres_triggers.sql
 
 CREATE OR REPLACE FUNCTION prevent_audit_event_mutation()
 RETURNS trigger AS $$
