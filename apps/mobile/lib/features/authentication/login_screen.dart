@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/demo/demo_data.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/brand_widgets.dart';
 import 'auth_provider.dart';
@@ -140,8 +141,67 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ),
             const SizedBox(height: 24),
+            TalentTraceInkCard(
+              backgroundColor: AppTheme.yellowSoft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const TalentTraceBrandBadge(
+                    label: 'INSTANT DEMO PREVIEW · SAMPLE DATA',
+                    backgroundColor: AppTheme.pureWhite,
+                    textColor: AppTheme.inkBlack,
+                    borderColor: AppTheme.inkBlack,
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Explore any role workspace immediately with synthetic sample data—no password required.',
+                    style: TextStyle(fontSize: 14, color: AppTheme.textSecondary),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final demoRole in const [
+                        ('Demo Student', 'student'),
+                        ('Demo T&P Officer', 'tp_officer'),
+                        ('Demo Recruiter', 'recruiter'),
+                        ('Demo Admin', 'university_admin'),
+                      ])
+                        FilledButton.tonal(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppTheme.pureWhite,
+                            foregroundColor: AppTheme.inkBlack,
+                            side: const BorderSide(
+                              color: AppTheme.inkBlack,
+                              width: 1.5,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          onPressed: isLoading
+                              ? null
+                              : () {
+                                  final user =
+                                      MobileDemoData.userForRole(demoRole.$2);
+                                  ref
+                                      .read(authControllerProvider.notifier)
+                                      .enterDemoRole(user);
+                                },
+                          child: Text(
+                            demoRole.$1,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
             const Text(
-              'Select Institutional Role Email',
+              'Or prefill email for live Core API sign-in',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,

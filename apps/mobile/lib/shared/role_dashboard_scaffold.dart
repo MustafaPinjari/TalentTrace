@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/demo/demo_data.dart';
 import '../core/networking/api_client.dart';
 import '../core/theme/app_theme.dart';
 import '../features/authentication/auth_provider.dart';
@@ -26,6 +27,7 @@ class RoleDashboardScaffold extends ConsumerStatefulWidget {
 
 class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
   DashboardOverview? _overview;
+  DemoRoleSnapshot? _demoSnapshot;
   bool _loading = false;
   String? _error;
 
@@ -36,11 +38,25 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
   }
 
   Future<void> _loadDashboard() async {
-    final active = ref.read(authControllerProvider).activeMembership;
+    final auth = ref.read(authControllerProvider);
+    final active = auth.activeMembership;
     if (active == null) return;
+    if (auth.isDemoMode) {
+      final snap = MobileDemoData.snapshotForRole(widget.expectedRole);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = 'Sample Demo Mode: displaying offline synthetic records.';
+          _demoSnapshot = snap;
+          _overview = snap.overview;
+        });
+      }
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
+      _demoSnapshot = null;
     });
     try {
       final data =
@@ -181,6 +197,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                       const SizedBox(height: 14),
                       DropdownButtonFormField<String>(
                         initialValue: membership.institutionId,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Switch Verified Institution',
                           isDense: true,
@@ -189,7 +206,10 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                             .map(
                               (m) => DropdownMenuItem<String>(
                                 value: m.institutionId,
-                                child: Text('${m.institutionName} (${m.roleDisplay})'),
+                                child: Text(
+                                  '${m.institutionName} (${m.roleDisplay})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             )
                             .toList(),
@@ -277,6 +297,57 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                         ),
                       )
                       .toList(),
+                ),
+                const SizedBox(height: 20),
+              ],
+              if (_demoSnapshot != null && _demoSnapshot!.highlights.isNotEmpty) ...[
+                Text(
+                  _demoSnapshot!.highlightsTitle,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.inkBlack,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ..._demoSnapshot!.highlights.map(
+                  (item) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: TalentTraceInkCard(
+                      shadowOffset: 3,
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item.title,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.inkBlack,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              TalentTraceBrandBadge(label: item.badge),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            item.subtitle,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 20),
               ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/demo/demo_data.dart';
 import '../../core/networking/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/auth_models.dart';
@@ -35,8 +36,31 @@ class _StudentMobileWorkspaceState
   }
 
   Future<void> _loadAll() async {
-    final active = ref.read(authControllerProvider).activeMembership;
+    final auth = ref.read(authControllerProvider);
+    final active = auth.activeMembership;
     if (active == null) return;
+    if (auth.isDemoMode) {
+      final instId = active.institutionId;
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _statusMessage =
+            'Sample Demo Mode: displaying offline synthetic records for ${active.institutionCode}.';
+        _overview = MobileDemoData.studentOverview(instId);
+        _profile = MobileDemoData.studentProfile(instId);
+        _evidence = List<MobileEvidenceItem>.from(
+          MobileDemoData.studentEvidence(instId),
+        );
+        _competencies = List<MobileCompetencyItem>.from(
+          MobileDemoData.studentCompetencies(instId),
+        );
+        _drives = List<MobileDriveItem>.from(MobileDemoData.drives(instId));
+        _applications = List<MobileApplicationItem>.from(
+          MobileDemoData.applications(instId),
+        );
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _statusMessage = null;
@@ -153,6 +177,26 @@ class _StudentMobileWorkspaceState
                   onPressed: () async {
                     if (titleCtrl.text.trim().isEmpty ||
                         summaryCtrl.text.trim().isEmpty) {
+                      return;
+                    }
+                    final isDemo = ref.read(authControllerProvider).isDemoMode;
+                    if (isDemo) {
+                      final newItem = MobileEvidenceItem(
+                        id: 'demo-ev-${DateTime.now().millisecondsSinceEpoch}',
+                        kind: selectedKind,
+                        title: titleCtrl.text.trim(),
+                        summary: summaryCtrl.text.trim(),
+                        verificationStatus: 'submitted',
+                        version: 1,
+                        fingerprint:
+                            'demo${DateTime.now().millisecondsSinceEpoch.toRadixString(16)}a7f9021c',
+                      );
+                      if (mounted) {
+                        setState(() {
+                          _evidence = [newItem, ..._evidence];
+                        });
+                      }
+                      if (ctx.mounted) Navigator.of(ctx).pop(false);
                       return;
                     }
                     await ref.read(mobileApiRepositoryProvider).submitEvidence(
@@ -285,6 +329,7 @@ class _StudentMobileWorkspaceState
                 const SizedBox(height: 14),
                 DropdownButtonFormField<String>(
                   initialValue: membership.institutionId,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Switch Verified Institution',
                     isDense: true,
@@ -293,7 +338,10 @@ class _StudentMobileWorkspaceState
                       .map(
                         (m) => DropdownMenuItem<String>(
                           value: m.institutionId,
-                          child: Text('${m.institutionName} (${m.roleDisplay})'),
+                          child: Text(
+                            '${m.institutionName} (${m.roleDisplay})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       )
                       .toList(),
@@ -302,6 +350,7 @@ class _StudentMobileWorkspaceState
                       ref
                           .read(authControllerProvider.notifier)
                           .selectInstitution(nextId);
+                      Future.microtask(_loadAll);
                     }
                   },
                 ),
@@ -415,6 +464,23 @@ class _StudentMobileWorkspaceState
                 const SizedBox(height: 10),
                 OutlinedButton(
                   onPressed: () async {
+                    if (ref.read(authControllerProvider).isDemoMode) {
+                      setState(() {
+                        _profile = MobileStudentProfile(
+                          id: p.id,
+                          enrollmentNumber: p.enrollmentNumber,
+                          department: p.department,
+                          graduationYear: p.graduationYear,
+                          cgpa: p.cgpa,
+                          status: p.status,
+                          githubUsername: p.githubUsername,
+                          portfolioUrl: p.portfolioUrl,
+                          bio: p.bio,
+                          isRecruiterVisible: !p.isRecruiterVisible,
+                        );
+                      });
+                      return;
+                    }
                     final updated = await ref
                         .read(mobileApiRepositoryProvider)
                         .updateRecruiterConsent(instId, !p.isRecruiterVisible);
@@ -589,6 +655,24 @@ class _StudentMobileWorkspaceState
                       const SizedBox(height: 10),
                       FilledButton(
                         onPressed: () async {
+                          if (ref.read(authControllerProvider).isDemoMode) {
+                            final alreadyApplied = _applications.any(
+                              (a) => a.driveTitle.contains(d.companyName),
+                            );
+                            if (alreadyApplied) return;
+                            setState(() {
+                              _applications = [
+                                MobileApplicationItem(
+                                  id: 'demo-app-${DateTime.now().millisecondsSinceEpoch}',
+                                  driveTitle: '${d.companyName} — ${d.roleTitle}',
+                                  humanDecision: 'pending',
+                                  advisoryScore: 84,
+                                ),
+                                ..._applications,
+                              ];
+                            });
+                            return;
+                          }
                           await ref
                               .read(mobileApiRepositoryProvider)
                               .applyToDrive(instId, d.id);

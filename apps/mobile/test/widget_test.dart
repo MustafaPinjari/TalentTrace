@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -99,5 +100,59 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Enter Workspace & Sign In'), findsOneWidget);
+  });
+
+  testWidgets('Instant Demo Sign-In populates realistic sample data across roles', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: TalentTraceApp(allowRuntimeFontFetch: false),
+      ),
+    );
+
+    await tester.tap(find.text('Enter Workspace & Sign In'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Demo Student'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Demo Student'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('STUDENT COMPETENCY WORKSPACE'), findsOneWidget);
+    expect(find.text('Aarav Deshmukh · Student'), findsOneWidget);
+
+    await tester.tap(find.text('Evidence'));
+    await tester.pumpAndSettle();
+    expect(find.text('Multi-Tenant Placement Ledger API (v2)'), findsOneWidget);
+
+    await tester.tap(find.text('Skills'));
+    await tester.pumpAndSettle();
+    expect(find.text('Python'), findsOneWidget);
+
+    await tester.tap(find.text('Drives'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Acme Cloud Systems'), findsOneWidget);
+
+    // Sign out and preview Demo Recruiter
+    await tester.tap(find.byTooltip('Sign out'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Enter Workspace & Sign In'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Demo Recruiter'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Demo Recruiter'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('CONSENT-SCOPED RECRUITER WORKSPACE'), findsOneWidget);
+    expect(find.text('Consented & Officer-Approved Talent Pool'), findsOneWidget);
   });
 }

@@ -12,18 +12,21 @@ class AuthState {
     this.user,
     this.activeMembership,
     this.errorMessage,
+    this.isDemoMode = false,
   });
 
   const AuthState.unauthenticated([String? message])
       : status = AuthStatus.unauthenticated,
         user = null,
         activeMembership = null,
-        errorMessage = message;
+        errorMessage = message,
+        isDemoMode = false;
 
   final AuthStatus status;
   final UserProfile? user;
   final MembershipSummary? activeMembership;
   final String? errorMessage;
+  final bool isDemoMode;
 }
 
 class AuthController extends Notifier<AuthState> {
@@ -93,10 +96,22 @@ class AuthController extends Notifier<AuthState> {
           status: AuthStatus.authenticated,
           user: currentUser,
           activeMembership: membership,
+          isDemoMode: state.isDemoMode,
         );
         return;
       }
     }
+  }
+
+  void enterDemoRole(UserProfile demoUser) {
+    final initial =
+        demoUser.memberships.isNotEmpty ? demoUser.memberships.first : null;
+    state = AuthState(
+      status: AuthStatus.authenticated,
+      user: demoUser,
+      activeMembership: initial,
+      isDemoMode: true,
+    );
   }
 
   void handleSessionExpired() {
@@ -106,10 +121,12 @@ class AuthController extends Notifier<AuthState> {
   }
 
   Future<void> logout() async {
-    try {
-      await _repo.logout();
-    } catch (_) {
-      // Clear local state regardless of transient network failure.
+    if (!state.isDemoMode) {
+      try {
+        await _repo.logout();
+      } catch (_) {
+        // Clear local state regardless of transient network failure.
+      }
     }
     state = const AuthState.unauthenticated();
   }
