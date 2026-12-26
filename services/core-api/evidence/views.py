@@ -1,7 +1,14 @@
+import uuid
+
+from django.db import connection, transaction
+from django.db.models import Q
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -18,16 +25,101 @@ from tenants.permissions import (
 )
 from tenants.scoping import TenantScopedViewMixin
 
-from .models import EvidenceArtifact
+from .models import EvidenceArtifact, EvidenceRevision
 from .serializers import (
     EvidenceArtifactSerializer,
     EvidenceCreateSerializer,
+    EvidenceRevisionSerializer,
+    EvidenceUpdateSerializer,
     EvidenceVerifySerializer,
 )
+from .validators import sanitize_uploaded_filename
+
+_ALLOWED_ORDERINGS = {
+    "created_at",
+    "-created_at",
+    "updated_at",
+    "-updated_at",
+    "version",
+    "-version",
+    "title",
+    "-title",
+}
+
+
+class EvidencePagination(PageNumberPagination):
+    page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
+def _sync_claimed_skills_to_competencies(
+    *,
+    institution,
+    student: StudentProfile,
+    user,
+    artifact: EvidenceArtifact,
+) -> None:
+    """Link artifact claimed_skills to SkillCompetency + CompetencyHistory without auto-verifying."""
+    for raw_skill in artifact.claimed_skills or []:
+        skill_name = raw_skill.strip()
+        if not skill_name:
+            continue
+        taxonomy_item = CompetencyTaxonomy.objects.filter(
+            institution=institution,
+            skill_name__iexact=skill_name,
+        ).first()
+        comp, created = SkillCompetency.objects.get_or_create(
+            institution=institution,
+            student=student,
+            skill_name=skill_name,
+            defaults={
+                "user": user,
+                "taxonomy_item": taxonomy_item,
+                "category": taxonomy_item.category if taxonomy_item else "Engineering",
+                "claimed_level": SkillCompetency.Proficiency.INTERMEDIATE,
+                "verification_state": SkillCompetency.VerificationState.CLAIMED,
+                "confidence_score": 35,
+            },
+        )
+        comp.evidence_artifacts.add(artifact)
+        if created:
+            CompetencyHistory.objects.create(
+                institution=institution,
+                user=user,
+                competency=comp,
+                actor=user,
+                actor_type="user",
+                previous_state="",
+                new_state=comp.verification_state,
+                confidence_score=comp.confidence_score,
+                rationale=f"Linked to submitted evidence '{artifact.title}'.",
+                evidence_ids=[str(artifact.id)],
+            )
+
+
+def _assert_recruiter_evidence_allowed(membership, artifact: EvidenceArtifact) -> None:
+    if membership.role == MembershipRole.RECRUITER and (
+        not artifact.is_recruiter_visible
+        or artifact.verification_status != EvidenceArtifact.VerificationStatus.VERIFIED
+    ):
+        raise PermissionDenied(
+            "Evidence is not verified and consented for recruiter viewing."
+        )
+
+
+def _extract_attachment_metadata(attachment) -> dict:
+    if attachment is None:
+        return {}
+    return {
+        "original_filename": sanitize_uploaded_filename(getattr(attachment, "name", "")),
+        "content_type": getattr(attachment, "content_type", "") or "",
+        "file_size_bytes": int(getattr(attachment, "size", 0) or 0),
+    }
 
 
 class EvidenceListCreateView(TenantScopedViewMixin, APIView):
-    """Lists role-scoped evidence artifacts or submits new student evidence."""
+    """Lists filtered/paginated role-scoped evidence or submits new student evidence."""
 
     permission_by_method = {
         "GET": "evidence.view",
@@ -37,7 +129,9 @@ class EvidenceListCreateView(TenantScopedViewMixin, APIView):
     parser_classes = [JSONParser, MultiPartParser, FormParser]
     serializer_class = EvidenceArtifactSerializer
     recruiter_filter = {
+        "is_archived": False,
         "student__is_recruiter_visible": True,
+        "student__status": StudentProfile.Status.ACTIVE,
         "verification_status": EvidenceArtifact.VerificationStatus.VERIFIED,
     }
 
@@ -46,10 +140,73 @@ class EvidenceListCreateView(TenantScopedViewMixin, APIView):
         responses=EvidenceArtifactSerializer(many=True),
     )
     def get(self, request, institution_id):
+        membership = self.get_verified_membership()
         qs = EvidenceArtifact.objects.select_related(
             "student", "student__user", "institution", "verified_by"
         )
         scoped = self.scope_queryset(qs)
+
+        include_archived = request.query_params.get("include_archived") == "true"
+        if membership.role == MembershipRole.RECRUITER or not include_archived:
+            scoped = scoped.filter(is_archived=False)
+
+        q = (request.query_params.get("q") or "").strip()
+        if q:
+            scoped = scoped.filter(Q(title__icontains=q) | Q(summary__icontains=q))
+
+        kind_param = request.query_params.get("kind")
+        if kind_param:
+            if kind_param not in EvidenceArtifact.Kind.values:
+                raise ValidationError({"kind": "Unsupported evidence kind filter."})
+            scoped = scoped.filter(kind=kind_param)
+
+        status_param = request.query_params.get("verification_status")
+        if status_param:
+            if status_param not in EvidenceArtifact.VerificationStatus.values:
+                raise ValidationError(
+                    {"verification_status": "Unsupported verification status filter."}
+                )
+            if (
+                membership.role == MembershipRole.RECRUITER
+                and status_param != EvidenceArtifact.VerificationStatus.VERIFIED
+            ):
+                scoped = scoped.none()
+            else:
+                scoped = scoped.filter(verification_status=status_param)
+
+        student_id_raw = request.query_params.get("student_id")
+        if student_id_raw:
+            try:
+                student_uuid = uuid.UUID(str(student_id_raw))
+            except ValueError as exc:
+                raise ValidationError({"student_id": "Invalid student UUID."}) from exc
+            scoped = scoped.filter(student_id=student_uuid)
+
+        ordering = request.query_params.get("ordering")
+        if ordering:
+            if ordering not in _ALLOWED_ORDERINGS:
+                raise ValidationError({"ordering": "Unsupported ordering field."})
+            scoped = scoped.order_by(ordering)
+
+        tag_param = (request.query_params.get("tag") or "").strip()
+        if tag_param:
+            if connection.vendor == "postgresql":
+                scoped = scoped.filter(tags__contains=[tag_param])
+            else:
+                # SQLite JSONField list lookup compatibility fallback
+                matching_ids = [
+                    item.id
+                    for item in scoped
+                    if tag_param.lower() in [str(t).lower() for t in (item.tags or [])]
+                ]
+                scoped = scoped.filter(id__in=matching_ids)
+
+        if "page" in request.query_params or "page_size" in request.query_params:
+            paginator = EvidencePagination()
+            page = paginator.paginate_queryset(scoped, request, view=self)
+            serializer = self.serializer_class(page, many=True)
+            return paginator.get_paginated_response(serializer.data)
+
         return Response(self.serializer_class(scoped, many=True).data)
 
     @extend_schema(
@@ -67,71 +224,37 @@ class EvidenceListCreateView(TenantScopedViewMixin, APIView):
         serializer = EvidenceCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         validated = dict(serializer.validated_data)
-        attachment = validated.get("attachment")
-        extra_meta = {}
-        if attachment is not None:
-            extra_meta["original_filename"] = getattr(attachment, "name", "")
-            extra_meta["content_type"] = getattr(attachment, "content_type", "") or ""
-            extra_meta["file_size_bytes"] = int(getattr(attachment, "size", 0) or 0)
+        extra_meta = _extract_attachment_metadata(validated.get("attachment"))
 
-        artifact = EvidenceArtifact.objects.create(
-            institution=membership.institution,
-            user=request.user,
-            student=student,
-            **validated,
-            **extra_meta,
-        )
-
-        # Link claimed skills to competency records + taxonomy + history
-        for raw_skill in artifact.claimed_skills:
-            skill_name = raw_skill.strip()
-            if not skill_name:
-                continue
-            taxonomy_item = CompetencyTaxonomy.objects.filter(
+        with transaction.atomic():
+            artifact = EvidenceArtifact.objects.create(
                 institution=membership.institution,
-                skill_name__iexact=skill_name,
-            ).first()
-            comp, created = SkillCompetency.objects.get_or_create(
+                user=request.user,
+                student=student,
+                **validated,
+                **extra_meta,
+            )
+            _sync_claimed_skills_to_competencies(
                 institution=membership.institution,
                 student=student,
-                skill_name=skill_name,
-                defaults={
-                    "user": request.user,
-                    "taxonomy_item": taxonomy_item,
-                    "category": taxonomy_item.category if taxonomy_item else "Engineering",
-                    "claimed_level": SkillCompetency.Proficiency.INTERMEDIATE,
-                    "verification_state": SkillCompetency.VerificationState.CLAIMED,
-                    "confidence_score": 35,
+                user=request.user,
+                artifact=artifact,
+            )
+            AuditEvent.record(
+                institution=membership.institution,
+                actor=request.user,
+                action="evidence.submitted",
+                entity_type="EvidenceArtifact",
+                entity_id=str(artifact.id),
+                summary=f"Submitted {artifact.kind}: {artifact.title}",
+                payload={
+                    "version": artifact.version,
+                    "file_sha256": artifact.file_sha256,
+                    "sha256_fingerprint": artifact.sha256_fingerprint,
+                    "claimed_skills": artifact.claimed_skills,
+                    "has_attachment": bool(artifact.attachment),
                 },
             )
-            comp.evidence_artifacts.add(artifact)
-            if created:
-                CompetencyHistory.objects.create(
-                    institution=membership.institution,
-                    user=request.user,
-                    competency=comp,
-                    actor=request.user,
-                    actor_type="user",
-                    previous_state="",
-                    new_state=comp.verification_state,
-                    confidence_score=comp.confidence_score,
-                    rationale=f"Linked to newly submitted evidence '{artifact.title}'.",
-                    evidence_ids=[str(artifact.id)],
-                )
-
-        AuditEvent.record(
-            institution=membership.institution,
-            actor=request.user,
-            action="evidence.submitted",
-            entity_type="EvidenceArtifact",
-            entity_id=str(artifact.id),
-            summary=f"Submitted {artifact.kind}: {artifact.title}",
-            payload={
-                "sha256_fingerprint": artifact.sha256_fingerprint,
-                "claimed_skills": artifact.claimed_skills,
-                "has_attachment": bool(artifact.attachment),
-            },
-        )
         return Response(
             self.serializer_class(artifact).data,
             status=status.HTTP_201_CREATED,
@@ -139,17 +262,17 @@ class EvidenceListCreateView(TenantScopedViewMixin, APIView):
 
 
 class EvidenceDetailView(TenantScopedViewMixin, APIView):
-    """Retrieves a single evidence artifact enforcing role, ownership, and recruiter consent."""
+    """Retrieves, updates non-finalized draft, or soft-archives an evidence artifact."""
 
-    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("evidence.view")]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
     serializer_class = EvidenceArtifactSerializer
 
-    @extend_schema(
-        operation_id="v1_evidence_retrieve",
-        responses=EvidenceArtifactSerializer,
-    )
-    def get(self, request, institution_id, evidence_id):
-        membership = self.get_verified_membership()
+    def get_permissions(self):
+        if self.request.method in ("PATCH", "DELETE"):
+            return [IsAuthenticated(), HasPermissionCode.for_code("evidence.submit")()]
+        return [IsAuthenticated(), HasPermissionCode.for_code("evidence.view")()]
+
+    def _get_artifact(self, request, evidence_id) -> EvidenceArtifact:
         artifact = get_object_or_404(
             EvidenceArtifact.objects.select_related(
                 "student", "student__user", "institution", "verified_by"
@@ -157,16 +280,317 @@ class EvidenceDetailView(TenantScopedViewMixin, APIView):
             id=evidence_id,
         )
         self.check_object_permissions(request, artifact)
-        if membership.role == MembershipRole.RECRUITER and (
-            not artifact.is_recruiter_visible
-            or artifact.verification_status
-            != EvidenceArtifact.VerificationStatus.VERIFIED
+        return artifact
+
+    @extend_schema(
+        operation_id="v1_evidence_retrieve",
+        responses=EvidenceArtifactSerializer,
+    )
+    def get(self, request, institution_id, evidence_id):
+        membership = self.get_verified_membership()
+        artifact = self._get_artifact(request, evidence_id)
+        _assert_recruiter_evidence_allowed(membership, artifact)
+        return Response(self.serializer_class(artifact).data)
+
+    @extend_schema(
+        operation_id="v1_evidence_partial_update",
+        request=EvidenceUpdateSerializer,
+        responses=EvidenceArtifactSerializer,
+    )
+    def patch(self, request, institution_id, evidence_id):
+        membership = self.get_verified_membership()
+        artifact = self._get_artifact(request, evidence_id)
+        if artifact.user_id != request.user.id:
+            raise PermissionDenied("Only the owning student can modify this evidence artifact.")
+        if artifact.is_archived:
+            return Response(
+                {"detail": "Archived evidence artifacts cannot be edited."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        if artifact.verification_status in (
+            EvidenceArtifact.VerificationStatus.VERIFIED,
+            EvidenceArtifact.VerificationStatus.REJECTED,
         ):
             return Response(
-                {"detail": "Evidence is not verified and consented for recruiter viewing."},
-                status=status.HTTP_403_FORBIDDEN,
+                {
+                    "detail": (
+                        "Verified or rejected evidence cannot be modified in place. "
+                        "Use /resubmit/ for versioned resubmissions."
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        serializer = EvidenceUpdateSerializer(artifact, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        validated = dict(serializer.validated_data)
+
+        with transaction.atomic():
+            if "attachment" in validated:
+                new_file = validated["attachment"]
+                if new_file is not None:
+                    for key, value in _extract_attachment_metadata(new_file).items():
+                        setattr(artifact, key, value)
+                else:
+                    artifact.original_filename = ""
+                    artifact.content_type = ""
+                    artifact.file_size_bytes = 0
+                    artifact.file_sha256 = ""
+
+            for field, value in validated.items():
+                setattr(artifact, field, value)
+            artifact.save()
+
+            if "claimed_skills" in validated:
+                _sync_claimed_skills_to_competencies(
+                    institution=membership.institution,
+                    student=artifact.student,
+                    user=request.user,
+                    artifact=artifact,
+                )
+
+            AuditEvent.record(
+                institution=membership.institution,
+                actor=request.user,
+                action="evidence.updated",
+                entity_type="EvidenceArtifact",
+                entity_id=str(artifact.id),
+                summary=f"Updated draft evidence '{artifact.title}' (v{artifact.version})",
+                payload={
+                    "version": artifact.version,
+                    "file_sha256": artifact.file_sha256,
+                },
             )
         return Response(self.serializer_class(artifact).data)
+
+    @extend_schema(
+        operation_id="v1_evidence_delete",
+        responses={204: None},
+    )
+    def delete(self, request, institution_id, evidence_id):
+        membership = self.get_verified_membership()
+        artifact = self._get_artifact(request, evidence_id)
+        if artifact.user_id != request.user.id:
+            raise PermissionDenied("Only the owning student can archive this evidence artifact.")
+        if artifact.verification_status == EvidenceArtifact.VerificationStatus.VERIFIED:
+            return Response(
+                {"detail": "Verified evidence artifacts cannot be deleted or archived."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        if not artifact.is_archived:
+            artifact.is_archived = True
+            artifact.archived_at = timezone.now()
+            artifact.save(update_fields=["is_archived", "archived_at", "updated_at"])
+            AuditEvent.record(
+                institution=membership.institution,
+                actor=request.user,
+                action="evidence.archived",
+                entity_type="EvidenceArtifact",
+                entity_id=str(artifact.id),
+                summary=f"Soft-archived evidence '{artifact.title}' (v{artifact.version})",
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class EvidenceResubmitView(TenantScopedViewMixin, APIView):
+    """Creates an immutable EvidenceRevision snapshot and advances artifact to next version."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("evidence.submit")]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+    serializer_class = EvidenceArtifactSerializer
+
+    @extend_schema(
+        operation_id="v1_evidence_resubmit",
+        request=EvidenceUpdateSerializer,
+        responses=EvidenceArtifactSerializer,
+    )
+    def post(self, request, institution_id, evidence_id):
+        membership = self.get_verified_membership()
+        artifact = get_object_or_404(
+            EvidenceArtifact.objects.select_related("student", "student__user", "institution"),
+            id=evidence_id,
+        )
+        self.check_object_permissions(request, artifact)
+        if artifact.user_id != request.user.id:
+            raise PermissionDenied("Only the owning student can resubmit this evidence artifact.")
+        if artifact.is_archived:
+            return Response(
+                {"detail": "Archived evidence artifacts cannot be resubmitted."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        if artifact.verification_status == EvidenceArtifact.VerificationStatus.VERIFIED:
+            return Response(
+                {"detail": "Verified evidence artifacts are locked and cannot be resubmitted."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        serializer = EvidenceUpdateSerializer(artifact, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        validated = dict(serializer.validated_data)
+
+        with transaction.atomic():
+            prev_version = artifact.version
+            revision = artifact.snapshot_revision(submitted_by=request.user)
+
+            if "attachment" in validated:
+                new_file = validated["attachment"]
+                if new_file is not None:
+                    for key, value in _extract_attachment_metadata(new_file).items():
+                        setattr(artifact, key, value)
+                else:
+                    artifact.original_filename = ""
+                    artifact.content_type = ""
+                    artifact.file_size_bytes = 0
+                    artifact.file_sha256 = ""
+
+            for field, value in validated.items():
+                setattr(artifact, field, value)
+
+            artifact.version = prev_version + 1
+            artifact.verification_status = EvidenceArtifact.VerificationStatus.SUBMITTED
+            artifact.rejection_reason = ""
+            artifact.verified_by = None
+            artifact.verified_at = None
+            artifact.resubmitted_at = timezone.now()
+            artifact.save()
+
+            _sync_claimed_skills_to_competencies(
+                institution=membership.institution,
+                student=artifact.student,
+                user=request.user,
+                artifact=artifact,
+            )
+
+            AuditEvent.record(
+                institution=membership.institution,
+                actor=request.user,
+                action="evidence.resubmitted",
+                entity_type="EvidenceArtifact",
+                entity_id=str(artifact.id),
+                summary=f"Resubmitted '{artifact.title}' (v{prev_version} -> v{artifact.version})",
+                payload={
+                    "previous_version": prev_version,
+                    "new_version": artifact.version,
+                    "revision_id": str(revision.id),
+                    "file_sha256": artifact.file_sha256,
+                },
+            )
+
+        return Response(self.serializer_class(artifact).data)
+
+
+class EvidenceRevisionListView(TenantScopedViewMixin, APIView):
+    """Lists immutable version history for an evidence artifact respecting consent & verification."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("evidence.view")]
+    serializer_class = EvidenceRevisionSerializer
+
+    @extend_schema(
+        operation_id="v1_evidence_revisions_list",
+        responses=EvidenceRevisionSerializer(many=True),
+    )
+    def get(self, request, institution_id, evidence_id):
+        membership = self.get_verified_membership()
+        artifact = get_object_or_404(
+            EvidenceArtifact.objects.select_related("student", "student__user"),
+            id=evidence_id,
+        )
+        self.check_object_permissions(request, artifact)
+        _assert_recruiter_evidence_allowed(membership, artifact)
+
+        revisions = EvidenceRevision.objects.filter(
+            institution_id=membership.institution_id,
+            evidence=artifact,
+        ).select_related("submitted_by")
+        if membership.role == MembershipRole.RECRUITER:
+            revisions = revisions.filter(
+                verification_status=EvidenceArtifact.VerificationStatus.VERIFIED
+            )
+        return Response(self.serializer_class(revisions, many=True).data)
+
+
+class EvidenceDownloadView(TenantScopedViewMixin, APIView):
+    """Authenticated, consent-aware streaming download endpoint with security headers."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("evidence.view")]
+    serializer_class = EvidenceArtifactSerializer
+
+    @extend_schema(
+        operation_id="v1_evidence_download",
+        responses={200: bytes},
+    )
+    def get(self, request, institution_id, evidence_id):
+        membership = self.get_verified_membership()
+        artifact = get_object_or_404(
+            EvidenceArtifact.objects.select_related("student", "student__user", "institution"),
+            id=evidence_id,
+        )
+        self.check_object_permissions(request, artifact)
+        _assert_recruiter_evidence_allowed(membership, artifact)
+
+        version_param = request.query_params.get("version")
+        target_file = artifact.attachment
+        download_name = artifact.original_filename or "evidence_attachment"
+        target_sha = artifact.file_sha256
+        resolved_version = artifact.version
+
+        if version_param is not None:
+            try:
+                version_int = int(version_param)
+            except ValueError as exc:
+                raise ValidationError({"version": "Version query parameter must be an integer."}) from exc
+
+            if version_int != artifact.version:
+                revision = get_object_or_404(
+                    EvidenceRevision,
+                    institution_id=membership.institution_id,
+                    evidence=artifact,
+                    version_number=version_int,
+                )
+                if (
+                    membership.role == MembershipRole.RECRUITER
+                    and revision.verification_status
+                    != EvidenceArtifact.VerificationStatus.VERIFIED
+                ):
+                    raise PermissionDenied(
+                        "Recruiters cannot download unverified historical evidence revisions."
+                    )
+                target_file = revision.attachment
+                download_name = revision.original_filename or f"evidence_v{version_int}"
+                target_sha = revision.file_sha256
+                resolved_version = version_int
+
+        if not target_file or not target_file.name:
+            return Response(
+                {"detail": "No file attachment exists for the requested evidence version."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            file_handle = target_file.storage.open(target_file.name, "rb")
+        except FileNotFoundError:
+            return Response(
+                {"detail": "Attachment file is unavailable on storage."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        safe_name = sanitize_uploaded_filename(download_name)
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action="evidence.downloaded",
+            entity_type="EvidenceArtifact",
+            entity_id=str(artifact.id),
+            summary=f"Downloaded '{safe_name}' (v{resolved_version})",
+            payload={"version": resolved_version, "file_sha256": target_sha},
+        )
+
+        response = FileResponse(file_handle, as_attachment=True, filename=safe_name)
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Cache-Control"] = "no-store, private"
+        response["Content-Security-Policy"] = "sandbox"
+        return response
 
 
 class EvidenceAnalyzeView(TenantScopedViewMixin, APIView):
@@ -191,6 +615,11 @@ class EvidenceAnalyzeView(TenantScopedViewMixin, APIView):
             id=evidence_id,
         )
         self.check_object_permissions(request, artifact)
+        if artifact.is_archived:
+            return Response(
+                {"detail": "Archived evidence artifacts cannot be analyzed."},
+                status=status.HTTP_409_CONFLICT,
+            )
 
         agent_result = call_agent_endpoint(
             "/api/v1/orchestration/analyze-evidence",
@@ -309,6 +738,11 @@ class EvidenceVerifyView(TenantScopedViewMixin, APIView):
             id=evidence_id,
         )
         self.check_object_permissions(request, artifact)
+        if artifact.is_archived:
+            return Response(
+                {"detail": "Archived evidence artifacts cannot be verified."},
+                status=status.HTTP_409_CONFLICT,
+            )
 
         serializer = EvidenceVerifySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

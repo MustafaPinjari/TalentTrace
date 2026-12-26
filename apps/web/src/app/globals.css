@@ -1,23 +1,91 @@
 @import "tailwindcss";
 
 :root {
-  --background: #0b0d14;
-  --foreground: #eef0f5;
+  /* TalentTrace Core Palette */
+  --tt-bg: #f7f7f5;
+  --tt-surface: #ffffff;
+  --tt-surface-soft: #efeee9;
+  --tt-surface-hover: #eae8e1;
+  --tt-ink: #151313;
+  --tt-coral: #ff5734;
+  --tt-coral-hover: #e84826;
+  --tt-coral-soft: #ffe8e2;
+  --tt-lavender: #be94f5;
+  --tt-lavender-deep: #5a3494;
+  --tt-lavender-soft: #f2eafe;
+  --tt-yellow: #fccc42;
+  --tt-yellow-soft: #fef5d4;
+
+  /* Neutrals & Hierarchy (WCAG AA on #f7f7f5 and #ffffff) */
+  --tt-text-primary: #151313;
+  --tt-text-secondary: #4a4746;
+  --tt-text-muted: #6e6a68;
+  --tt-border: #d8d4ca;
+  --tt-border-strong: #151313;
+  --tt-divider: #e8e5dc;
+
+  /* Semantic Statuses */
+  --tt-success-text: #146c43;
+  --tt-success-bg: #dcf7e8;
+  --tt-success-border: #7fd4a6;
+
+  --tt-warning-text: #7c4d00;
+  --tt-warning-bg: #fef3c7;
+  --tt-warning-border: #f3c653;
+
+  --tt-danger-text: #a61d14;
+  --tt-danger-bg: #fee4e2;
+  --tt-danger-border: #f59d96;
+
+  --tt-info-text: #5a3494;
+  --tt-info-bg: #f2eafe;
+  --tt-info-border: #be94f5;
+
+  /* Radii & Elevated Tactile Shadows */
+  --tt-radius-sm: 0.625rem;
+  --tt-radius-md: 0.875rem;
+  --tt-radius-lg: 1.125rem;
+  --tt-radius-xl: 1.5rem;
+  --tt-shadow-soft: 0 4px 14px rgba(21, 19, 19, 0.06), 0 2px 0 rgba(21, 19, 19, 0.06);
+  --tt-shadow-card: 0 6px 20px rgba(21, 19, 19, 0.07), 0 3px 0 rgba(21, 19, 19, 0.12);
+  --tt-shadow-ink: 0 5px 0 #151313;
+  --tt-shadow-ink-lg: 0 8px 0 #151313;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --color-background: var(--tt-bg);
+  --color-foreground: var(--tt-ink);
+  --color-brand-ink: var(--tt-ink);
+  --color-brand-coral: var(--tt-coral);
+  --color-brand-lavender: var(--tt-lavender);
+  --color-brand-yellow: var(--tt-yellow);
+  --color-brand-warm: var(--tt-bg);
+  --font-sans: "Kodchasan", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 html {
   scroll-behavior: smooth;
+  font-size: 16px;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
+  background-color: var(--tt-bg);
+  color: var(--tt-text-primary);
+  font-family: "Kodchasan", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tt-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Warm off-white editorial surface with soft Lavender & Sunshine accents */
+.tt-editorial-canvas {
+  background-color: #f7f7f5;
+  background-image:
+    radial-gradient(circle at 90% 8%, rgba(190, 148, 245, 0.18) 0%, transparent 38%),
+    radial-gradient(circle at 8% 88%, rgba(252, 204, 66, 0.15) 0%, transparent 36%);
 }

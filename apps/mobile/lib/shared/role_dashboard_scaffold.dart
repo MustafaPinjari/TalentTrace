@@ -5,6 +5,7 @@ import '../core/networking/api_client.dart';
 import '../core/theme/app_theme.dart';
 import '../features/authentication/auth_provider.dart';
 import '../models/auth_models.dart';
+import 'brand_widgets.dart';
 
 class RoleDashboardScaffold extends ConsumerStatefulWidget {
   const RoleDashboardScaffold({
@@ -82,30 +83,33 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  '403 · Role Route Mismatch',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.redAccent,
+            child: TalentTraceInkCard(
+              backgroundColor: AppTheme.dangerBg,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    '403 · Role Route Mismatch',
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.dangerText,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Active membership role "${membership.roleDisplay}" cannot access this screen.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppTheme.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () =>
-                      ref.read(authControllerProvider.notifier).logout(),
-                  child: const Text('Sign Out'),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  Text(
+                    'Active membership role "${membership.roleDisplay}" cannot access this screen.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: AppTheme.textSecondary),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton(
+                    onPressed: () =>
+                        ref.read(authControllerProvider.notifier).logout(),
+                    child: const Text('Sign Out'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -114,7 +118,18 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('${membership.roleDisplay} · ${membership.institutionCode}'),
+        title: Row(
+          children: [
+            const TalentTraceMark(size: 30),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                '${membership.roleDisplay} · ${membership.institutionCode}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh',
@@ -129,48 +144,45 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
+        child: RefreshIndicator(
+          onRefresh: _loadDashboard,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              TalentTraceInkCard(
+                backgroundColor: AppTheme.lavenderSoft,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      widget.roleHeadline,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.7,
-                        color: AppTheme.accentOrange,
-                      ),
+                    TalentTraceBrandBadge(
+                      label: widget.roleHeadline,
+                      backgroundColor: AppTheme.sunshineYellow,
+                      textColor: AppTheme.inkBlack,
+                      borderColor: AppTheme.inkBlack,
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 10),
                     Text(
                       membership.institutionName,
                       style: const TextStyle(
-                        fontSize: 18,
+                        fontSize: 20,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.textPrimary,
+                        color: AppTheme.inkBlack,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '${user.fullName.isEmpty ? user.email : user.fullName} · ${membership.roleDisplay}',
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         color: AppTheme.textSecondary,
                       ),
                     ),
                     if (user.memberships.length > 1) ...[
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       DropdownButtonFormField<String>(
                         initialValue: membership.institutionId,
                         decoration: const InputDecoration(
                           labelText: 'Switch Verified Institution',
-                          border: OutlineInputBorder(),
                           isDense: true,
                         ),
                         items: user.memberships
@@ -193,133 +205,145 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppTheme.accentOrange.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: AppTheme.accentOrange.withValues(alpha: 0.35),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppTheme.yellowSoft,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.inkBlack, width: 1.5),
                 ),
-              ),
-              child: Text(
-                widget.privacyBanner,
-                style: const TextStyle(fontSize: 12, color: AppTheme.textPrimary),
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (_loading) const LinearProgressIndicator(),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
-                  _error!,
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                  widget.privacyBanner,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.inkBlack,
+                  ),
                 ),
               ),
-            if (_overview != null && _overview!.metrics.isNotEmpty) ...[
-              const Text(
-                'Live Institutional Metrics',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.textPrimary,
+              const SizedBox(height: 18),
+              if (_loading) const LinearProgressIndicator(),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: _overview!.metrics.entries
-                    .map(
-                      (entry) => SizedBox(
-                        width: 165,
-                        child: Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
+              if (_overview != null && _overview!.metrics.isNotEmpty) ...[
+                const Text(
+                  'Live Institutional Metrics',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.inkBlack,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: _overview!.metrics.entries
+                      .map(
+                        (entry) => SizedBox(
+                          width: 170,
+                          child: TalentTraceInkCard(
+                            shadowOffset: 3,
+                            padding: const EdgeInsets.all(14),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
                                   entry.key.replaceAll('_', ' '),
                                   style: const TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 12,
                                     color: AppTheme.textSecondary,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 6),
                                 Text(
                                   entry.value.toString(),
                                   style: const TextStyle(
-                                    fontSize: 16,
+                                    fontSize: 19,
                                     fontWeight: FontWeight.w700,
-                                    color: AppTheme.textPrimary,
+                                    color: AppTheme.inkBlack,
                                   ),
                                 ),
                               ],
                             ),
                           ),
                         ),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 20),
+              ],
+              const Text(
+                'Granted Server Permission Codes',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.inkBlack,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: membership.permissions
+                    .map(
+                      (code) => Chip(
+                        backgroundColor: AppTheme.pureWhite,
+                        side: const BorderSide(color: AppTheme.border),
+                        label: Text(
+                          code,
+                          style: const TextStyle(fontSize: 12, color: AppTheme.inkBlack),
+                        ),
                       ),
                     )
                     .toList(),
               ),
-              const SizedBox(height: 16),
-            ],
-            const Text(
-              'Granted Server Permission Codes',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: membership.permissions
-                  .map(
-                    (code) => Chip(
-                      label: Text(
-                        code,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                  )
-                  .toList(),
-            ),
-            if (_overview != null && _overview!.moduleStatuses.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              const Text(
-                'Downstream Capability Status',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.textPrimary,
+              if (_overview != null && _overview!.moduleStatuses.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                const Text(
+                  'Downstream Capability Status',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.inkBlack,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              ..._overview!.moduleStatuses.map(
-                (mod) => Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    dense: true,
-                    title: Text(mod.label, style: const TextStyle(fontSize: 13)),
-                    trailing: Text(
-                      mod.status,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.accentOrange,
+                const SizedBox(height: 10),
+                ..._overview!.moduleStatuses.map(
+                  (mod) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: TalentTraceInkCard(
+                      shadowOffset: 2,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              mod.label,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.inkBlack,
+                              ),
+                            ),
+                          ),
+                          TalentTraceBrandBadge(label: mod.status),
+                        ],
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

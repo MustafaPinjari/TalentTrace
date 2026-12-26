@@ -1,7 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  ClipboardCheck,
+  Download,
+  Flag,
+  History,
+  RefreshCw,
+  ShieldCheck,
+  Users,
+  XCircle,
+} from "lucide-react";
 
+import {
+  HorizontalBarChart,
+  ReadinessGauge,
+  type ChartDatum,
+} from "@/components/charts/BrandCharts";
 import type { DashboardRenderContext } from "@/components/layout/DashboardShell";
 import {
   ModuleStatusList,
@@ -10,6 +26,18 @@ import {
   StatusBadge,
   UnimplementedCapabilityNotice,
 } from "@/components/shared/DashboardWidgets";
+import {
+  Badge,
+  Button,
+  DashboardLoadingSkeleton,
+  EmptyState,
+  InlineAlert,
+  Input,
+  SearchField,
+  Select,
+} from "@/components/ui/Primitives";
+import { EvidenceRevisionsPanel } from "@/features/evidence/EvidenceVaultWorkspace";
+import { TpoStudentManagementPanel } from "@/features/placement/TpoStudentManagementPanel";
 import { ApiClientError } from "@/lib/api-client";
 import { tenantService } from "@/services/talenttrace";
 import type {
@@ -51,16 +79,20 @@ export function TpoDashboard({
   const [roleTitle, setRoleTitle] = useState("");
   const [driveSkills, setDriveSkills] = useState("Python, Django, PostgreSQL");
   const [minCgpa, setMinCgpa] = useState("7.0");
+  const [evSearch, setEvSearch] = useState("");
+  const [evStatusFilter, setEvStatusFilter] = useState<string>("");
+  const [openRevId, setOpenRevId] = useState<string | null>(null);
+  const [reviewNotesById, setReviewNotesById] = useState<Record<string, string>>({});
 
-  const notify = (msg: string) => {
+  const notify = useCallback((msg: string) => {
     setNotice(msg);
     setError(null);
     setTimeout(() => setNotice(null), 4000);
-  };
+  }, []);
 
-  const fail = (err: unknown) => {
+  const fail = useCallback((err: unknown) => {
     setError(err instanceof ApiClientError ? err.message : "Operation failed.");
-  };
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -107,38 +139,87 @@ export function TpoDashboard({
   }, [refresh]);
 
   const metrics = overview?.metrics ?? {};
-  const selectedStudent = students.find((s) => s.id === selectedStudentId) ?? students[0] ?? null;
+  const filteredEvidence = evidence.filter((ev) => {
+    if (evStatusFilter && ev.verification_status !== evStatusFilter) return false;
+    if (evSearch.trim()) {
+      const q = evSearch.trim().toLowerCase();
+      return (
+        ev.title.toLowerCase().includes(q) ||
+        ev.student_name.toLowerCase().includes(q) ||
+        ev.enrollment_number.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const evidenceQueueChart: ChartDatum[] = evidence.length
+    ? [
+        {
+          label: "Submitted",
+          value: evidence.filter((e) => e.verification_status === "submitted").length,
+          color: "yellow",
+        },
+        {
+          label: "AI Analyzed",
+          value: evidence.filter((e) => e.verification_status === "analyzed").length,
+          color: "lavender",
+        },
+        {
+          label: "Verified",
+          value: evidence.filter((e) => e.verification_status === "verified").length,
+          color: "green",
+        },
+        {
+          label: "Flagged / Rejected",
+          value: evidence.filter(
+            (e) => e.verification_status === "flagged" || e.verification_status === "rejected",
+          ).length,
+          color: "coral",
+        },
+      ]
+    : [];
+
+  const drivePipelineChart: ChartDatum[] = applications.length
+    ? [
+        {
+          label: "Pending Human Approval",
+          value: applications.filter((a) => a.human_decision === "pending").length,
+          color: "yellow",
+        },
+        {
+          label: "Officer Approved",
+          value: applications.filter((a) => a.human_decision === "approved").length,
+          color: "green",
+        },
+        {
+          label: "Rejected",
+          value: applications.filter((a) => a.human_decision === "rejected").length,
+          color: "coral",
+        },
+      ]
+    : [];
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(238,240,245,0.08)] pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e2dfd7] pb-5">
         <div>
-          <p className="font-mono text-xs text-[#fb923c]">TRAINING &amp; PLACEMENT OFFICER WORKSPACE</p>
-          <h1 className="mt-1 text-xl font-semibold text-[#eef0f5]">
+          <Badge tone="yellow">TRAINING &amp; PLACEMENT OFFICER WORKSPACE</Badge>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#151313] sm:text-3xl">
             {membership.institution_name}
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          className="h-8 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-3 text-xs text-[#eef0f5] hover:bg-[#1a1e28]"
-        >
+        <Button variant="secondary" size="sm" onClick={() => void refresh()}>
+          <RefreshCw className="h-3.5 w-3.5" />
           Refresh Queues
-        </button>
+        </Button>
       </header>
 
-      {error ? (
-        <div className="rounded-lg border border-[rgba(248,113,113,0.3)] bg-[rgba(229,72,77,0.1)] px-4 py-2.5 text-sm text-[#fca5a5]">
-          {error}
-        </div>
-      ) : null}
+      {error ? <InlineAlert tone="error" message={error} onDismiss={() => setError(null)} /> : null}
       {notice ? (
-        <div className="rounded-lg border border-[rgba(34,197,94,0.3)] bg-[rgba(34,197,94,0.1)] px-4 py-2.5 text-sm text-[#4ade80]">
-          {notice}
-        </div>
+        <InlineAlert tone="success" message={notice} onDismiss={() => setNotice(null)} />
       ) : null}
 
-      {loading ? <p className="text-sm text-[#7a8296]">Loading operational queues...</p> : null}
+      {loading ? <DashboardLoadingSkeleton /> : null}
 
       {activeTab === "overview" && !loading ? (
         <div className="space-y-6">
@@ -147,179 +228,239 @@ export function TpoDashboard({
               label="Institutional Students"
               value={String(metrics.students_total ?? students.length)}
               hint={`${metrics.students_consented ?? 0} recruiter-consented`}
+              icon={<Users className="h-4 w-4 text-[#ff5734]" />}
             />
             <StatCard
               label="Pending Evidence Review"
               value={String(metrics.evidence_pending_review ?? 0)}
-              accent
+              tone="yellow"
+              icon={<ClipboardCheck className="h-4 w-4" />}
             />
             <StatCard
               label="Pending Placement Decisions"
               value={String(metrics.applications_pending_decision ?? 0)}
               hint={`${metrics.applications_approved ?? 0} human-approved`}
+              tone="lavender"
             />
             <StatCard
               label="Audit Chain"
               value={metrics.audit_chain_valid ? "Valid" : "Attention"}
               hint={`${metrics.audit_event_count ?? 0} chained events`}
+              icon={<ShieldCheck className="h-4 w-4 text-[#146c43]" />}
             />
           </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Panel
+              title="Evidence Review Funnel"
+              subtitle="Live institutional distribution of submitted proof artifacts."
+            >
+              <HorizontalBarChart data={evidenceQueueChart} />
+            </Panel>
+            <Panel
+              title="Eligibility Decision Breakdown"
+              subtitle="Human-in-the-loop placement outcomes across active drives."
+            >
+              <HorizontalBarChart data={drivePipelineChart} />
+            </Panel>
+          </div>
+
           <ModuleStatusList items={overview?.module_statuses ?? []} />
         </div>
       ) : null}
 
       {activeTab === "students" ? (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Panel title="Student Directory" subtitle="Full cohort roster within this institution.">
-            <div className="space-y-2">
-              {students.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSelectedStudentId(s.id)}
-                  className={`w-full rounded-lg border px-3 py-2.5 text-left text-xs ${
-                    selectedStudent?.id === s.id
-                      ? "border-[#f97316] bg-[#1a1e28]"
-                      : "border-[rgba(238,240,245,0.08)] bg-[#0b0d14]"
-                  }`}
-                >
-                  <p className="font-medium text-[#eef0f5]">{s.full_name}</p>
-                  <p className="mt-0.5 font-mono text-[#7a8296]">
-                    {s.enrollment_number} · CGPA {s.cgpa}
-                  </p>
-                </button>
-              ))}
-            </div>
-          </Panel>
-
-          <div className="lg:col-span-2">
-            <Panel title="Student Competency Dossier">
-              {selectedStudent ? (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-base font-medium text-[#eef0f5]">
-                        {selectedStudent.full_name}
-                      </p>
-                      <p className="font-mono text-xs text-[#7a8296]">
-                        {selectedStudent.enrollment_number} · {selectedStudent.department}
-                      </p>
-                    </div>
-                    <StatusBadge tone={selectedStudent.is_recruiter_visible ? "success" : "neutral"}>
-                      {selectedStudent.is_recruiter_visible ? "Consented" : "Private"}
-                    </StatusBadge>
-                  </div>
-                  <p className="text-sm text-[#a3a9b8]">{selectedStudent.bio || "No bio provided."}</p>
-                  <div>
-                    <p className="text-xs font-medium text-[#eef0f5]">Competencies</p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {competencies
-                        .filter((c) => c.enrollment_number === selectedStudent.enrollment_number)
-                        .map((c) => (
-                          <StatusBadge
-                            key={c.id}
-                            tone={c.verification_state === "verified" ? "success" : "neutral"}
-                          >
-                            {c.skill_name} ({c.confidence_score}%)
-                          </StatusBadge>
-                        ))}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-sm text-[#7a8296]">Select a student to inspect their dossier.</p>
-              )}
-            </Panel>
-          </div>
-        </div>
+        <TpoStudentManagementPanel
+          instId={instId}
+          competencies={competencies}
+          onParentRefresh={refresh}
+          onNotify={notify}
+          onFail={fail}
+        />
       ) : null}
 
       {activeTab === "evidence_review" ? (
         <Panel
           title="Evidence Verification Queue"
-          subtitle="Verify or flag submitted student artifacts. AI analysis remains advisory only."
+          subtitle="Inspect uploaded proof bundles, compare versions, and issue human verification decisions. AI signals remain advisory."
         >
-          <div className="space-y-3">
-            {evidence.map((ev) => (
-              <div
-                key={ev.id}
-                className="rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-medium text-[#eef0f5]">{ev.title}</p>
-                    <p className="font-mono text-xs text-[#7a8296]">
-                      {ev.student_name} ({ev.enrollment_number}) · {ev.kind}
-                    </p>
+          <div className="mb-5 grid gap-2.5 sm:grid-cols-3">
+            <SearchField
+              value={evSearch}
+              onChange={setEvSearch}
+              placeholder="Filter by title, student, or enrollment..."
+              className="sm:col-span-2"
+            />
+            <Select
+              value={evStatusFilter}
+              onChange={(e) => setEvStatusFilter(e.target.value)}
+            >
+              <option value="">All verification states</option>
+              <option value="submitted">Submitted</option>
+              <option value="analyzed">Analyzed</option>
+              <option value="flagged">Flagged</option>
+              <option value="verified">Verified</option>
+              <option value="rejected">Rejected</option>
+            </Select>
+          </div>
+          <div className="space-y-4">
+            {filteredEvidence.map((ev) => {
+              const noteDraft = reviewNotesById[ev.id] ?? "";
+              return (
+                <div
+                  key={ev.id}
+                  className="rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4 sm:p-5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-base font-semibold text-[#151313]">{ev.title}</p>
+                        <Badge tone="lavender">v{ev.version}</Badge>
+                      </div>
+                      <p className="mt-1 font-mono text-xs text-[#6e6a68]">
+                        {ev.student_name} ({ev.enrollment_number}) · {ev.kind}
+                        {ev.file_sha256 ? ` · file:${ev.file_sha256.slice(0, 12)}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {ev.has_attachment ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={async () => {
+                            try {
+                              await tenantService.downloadEvidenceAttachment(
+                                instId,
+                                ev.id,
+                                undefined,
+                                ev.original_filename || "evidence_attachment",
+                              );
+                            } catch (err) {
+                              fail(err);
+                            }
+                          }}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Download ({ev.original_filename || "file"})
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          setOpenRevId((curr) => (curr === ev.id ? null : ev.id))
+                        }
+                      >
+                        <History className="h-3.5 w-3.5" />
+                        {openRevId === ev.id ? "Hide History" : "Revisions"}
+                      </Button>
+                      <StatusBadge
+                        tone={
+                          ev.verification_status === "verified"
+                            ? "success"
+                            : ev.verification_status === "flagged" ||
+                                ev.verification_status === "rejected"
+                              ? "danger"
+                              : ev.verification_status === "analyzed"
+                                ? "info"
+                                : "warning"
+                        }
+                      >
+                        {ev.verification_status}
+                      </StatusBadge>
+                    </div>
                   </div>
-                  <StatusBadge
-                    tone={
-                      ev.verification_status === "verified"
-                        ? "success"
-                        : ev.verification_status === "flagged"
-                          ? "danger"
-                          : "accent"
-                    }
-                  >
-                    {ev.verification_status}
-                  </StatusBadge>
+                  <p className="mt-2.5 text-sm text-[#4a4746]">{ev.summary}</p>
+                  <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                    <Input
+                      value={noteDraft}
+                      onChange={(e) =>
+                        setReviewNotesById((prev) => ({
+                          ...prev,
+                          [ev.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="Optional officer review note / rejection reason..."
+                      className="h-9 min-w-[220px] flex-1"
+                    />
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={async () => {
+                        try {
+                          await tenantService.verifyEvidence(
+                            instId,
+                            ev.id,
+                            "verified",
+                            noteDraft || "Officer verified",
+                          );
+                          await refresh();
+                          notify(`Verified ${ev.title}.`);
+                        } catch (err) {
+                          fail(err);
+                        }
+                      }}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Verify Artifact
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={async () => {
+                        try {
+                          await tenantService.verifyEvidence(
+                            instId,
+                            ev.id,
+                            "flagged",
+                            noteDraft || "Needs revision",
+                            noteDraft || "Needs additional evidence or benchmark output",
+                          );
+                          await refresh();
+                          notify(`Flagged ${ev.title}.`);
+                        } catch (err) {
+                          fail(err);
+                        }
+                      }}
+                    >
+                      <Flag className="h-3.5 w-3.5" />
+                      Flag Artifact
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={async () => {
+                        try {
+                          await tenantService.verifyEvidence(
+                            instId,
+                            ev.id,
+                            "rejected",
+                            noteDraft || "Rejected during officer review",
+                            noteDraft || "Artifact does not substantiate claimed skills.",
+                          );
+                          await refresh();
+                          notify(`Rejected ${ev.title}.`);
+                        } catch (err) {
+                          fail(err);
+                        }
+                      }}
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Reject Artifact
+                    </Button>
+                  </div>
+                  {openRevId === ev.id ? (
+                    <EvidenceRevisionsPanel instId={instId} evidenceId={ev.id} onFail={fail} />
+                  ) : null}
                 </div>
-                <p className="mt-2 text-xs text-[#a3a9b8]">{ev.summary}</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await tenantService.verifyEvidence(instId, ev.id, "verified", "Officer verified");
-                        await refresh();
-                        notify(`Verified ${ev.title}.`);
-                      } catch (err) {
-                        fail(err);
-                      }
-                    }}
-                    className="h-8 rounded bg-[#4ade80]/15 px-3 text-xs font-medium text-[#4ade80]"
-                  >
-                    Verify Artifact
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await tenantService.verifyEvidence(instId, ev.id, "flagged", "Needs revision");
-                        await refresh();
-                        notify(`Flagged ${ev.title}.`);
-                      } catch (err) {
-                        fail(err);
-                      }
-                    }}
-                    className="h-8 rounded bg-[#facc15]/15 px-3 text-xs font-medium text-[#fde047]"
-                  >
-                    Flag Artifact
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await tenantService.verifyEvidence(
-                          instId,
-                          ev.id,
-                          "rejected",
-                          "Rejected during officer review",
-                          "Artifact does not substantiate claimed skills.",
-                        );
-                        await refresh();
-                        notify(`Rejected ${ev.title}.`);
-                      } catch (err) {
-                        fail(err);
-                      }
-                    }}
-                    className="h-8 rounded bg-[#e5484d]/15 px-3 text-xs font-medium text-[#fca5a5]"
-                  >
-                    Reject Artifact
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
+            {!filteredEvidence.length ? (
+              <EmptyState
+                title="No matching evidence artifacts"
+                description="All submitted artifacts matching your filter have been processed."
+              />
+            ) : null}
           </div>
         </Panel>
       ) : null}
@@ -330,24 +471,24 @@ export function TpoDashboard({
           subtitle="Run targeted skill-gap analysis for an enrolled student against industry benchmarks."
         >
           <div className="flex flex-wrap gap-3">
-            <select
+            <Select
               value={selectedStudentId}
               onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
+              className="w-auto min-w-[240px]"
             >
               {students.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.full_name} ({s.enrollment_number})
                 </option>
               ))}
-            </select>
-            <input
+            </Select>
+            <Input
               value={targetRole}
               onChange={(e) => setTargetRole(e.target.value)}
-              className="h-9 flex-1 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
+              className="flex-1 min-w-[200px]"
             />
-            <button
-              type="button"
+            <Button
+              variant="primary"
               onClick={async () => {
                 if (!selectedStudentId) return;
                 try {
@@ -360,18 +501,29 @@ export function TpoDashboard({
                   fail(err);
                 }
               }}
-              className="h-9 rounded-lg bg-[#f97316] px-4 text-sm font-medium text-[#0b0d14]"
             >
               Evaluate Student Readiness
-            </button>
+            </Button>
           </div>
           {skillGap ? (
-            <div className="mt-4 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4 text-xs">
-              <p className="font-medium text-[#eef0f5]">
-                {skillGap.target_role} — Readiness {skillGap.readiness_score}%
-              </p>
-              <p className="mt-1 text-[#4ade80]">Matched: {skillGap.matched_skills.join(", ") || "None"}</p>
-              <p className="mt-1 text-[#fb923c]">Missing: {skillGap.missing_skills.join(", ") || "None"}</p>
+            <div className="mt-5 space-y-4 rounded-2xl border-2 border-[#151313] bg-[#f7f7f5] p-5 text-xs">
+              <ReadinessGauge
+                score={skillGap.readiness_score}
+                label={`${skillGap.target_role} — Readiness ${skillGap.readiness_score}%`}
+                sublabel="Verified skills matched against role baseline"
+              />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-[#8dd9b0] bg-[#dcf7e8] p-3">
+                  <p className="font-semibold text-[#146c43]">
+                    Matched: {skillGap.matched_skills.join(", ") || "None"}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#ffb19e] bg-[#ffe8e2] p-3">
+                  <p className="font-semibold text-[#a6290e]">
+                    Missing: {skillGap.missing_skills.join(", ") || "None"}
+                  </p>
+                </div>
+              </div>
             </div>
           ) : null}
         </Panel>
@@ -386,20 +538,21 @@ export function TpoDashboard({
             {attempts.map((att) => (
               <div
                 key={att.id}
-                className="rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4"
+                className="rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-medium text-[#eef0f5]">
+                  <p className="text-sm font-semibold text-[#151313]">
                     {att.assessment_title} — {att.student_name} ({att.enrollment_number})
                   </p>
-                  <StatusBadge tone={att.status === "passed" ? "success" : "accent"}>
+                  <StatusBadge tone={att.status === "passed" ? "success" : "warning"}>
                     {att.status} ({att.score}/100)
                   </StatusBadge>
                 </div>
-                <p className="mt-1 text-xs text-[#a3a9b8]">{att.submission_notes}</p>
-                <div className="mt-3 flex gap-2">
-                  <button
-                    type="button"
+                <p className="mt-1.5 text-xs text-[#4a4746]">{att.submission_notes}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
                     onClick={async () => {
                       try {
                         await tenantService.reviewAttempt(instId, att.id, {
@@ -413,12 +566,12 @@ export function TpoDashboard({
                         fail(err);
                       }
                     }}
-                    className="h-8 rounded bg-[#4ade80]/15 px-3 text-xs font-medium text-[#4ade80]"
                   >
                     Mark Passed (88)
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
                     onClick={async () => {
                       try {
                         await tenantService.reviewAttempt(instId, att.id, {
@@ -432,13 +585,18 @@ export function TpoDashboard({
                         fail(err);
                       }
                     }}
-                    className="h-8 rounded bg-[#e5484d]/15 px-3 text-xs font-medium text-[#fca5a5]"
                   >
                     Needs Work (45)
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
+            {!attempts.length ? (
+              <EmptyState
+                title="No assessment attempts submitted"
+                description="Student submissions for active practical challenges will appear here for grading."
+              />
+            ) : null}
           </div>
         </Panel>
       ) : null}
@@ -469,38 +627,33 @@ export function TpoDashboard({
                 }
               }}
             >
-              <input
+              <Input
                 required
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
                 placeholder="Company name"
-                className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
               />
-              <input
+              <Input
                 required
                 value={roleTitle}
                 onChange={(e) => setRoleTitle(e.target.value)}
                 placeholder="Role title"
-                className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
               />
-              <input
+              <Input
                 value={driveSkills}
                 onChange={(e) => setDriveSkills(e.target.value)}
                 placeholder="Required skills"
-                className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
               />
-              <input
+              <Input
                 value={minCgpa}
                 onChange={(e) => setMinCgpa(e.target.value)}
                 placeholder="Min CGPA"
-                className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
               />
-              <button
-                type="submit"
-                className="h-9 w-fit rounded-lg bg-[#f97316] px-4 text-sm font-medium text-[#0b0d14]"
-              >
-                Publish Drive
-              </button>
+              <div className="sm:col-span-2">
+                <Button type="submit" variant="primary" size="sm">
+                  Publish Drive
+                </Button>
+              </div>
             </form>
           </Panel>
 
@@ -509,37 +662,40 @@ export function TpoDashboard({
               {drives.map((d) => (
                 <div
                   key={d.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4"
                 >
                   <div>
-                    <p className="text-sm font-medium text-[#eef0f5]">
+                    <p className="text-sm font-bold text-[#151313]">
                       {d.company_name} — {d.role_title}
                     </p>
-                    <p className="font-mono text-xs text-[#7a8296]">
+                    <p className="tt-tabular font-mono text-xs text-[#6e6a68]">
                       {d.applications_count} applicants · Min CGPA {d.min_cgpa}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge tone={d.status === "open" ? "success" : "neutral"}>
                       {d.status}
                     </StatusBadge>
-                    <button
-                      type="button"
+                    <Button
+                      size="sm"
+                      variant="lavender"
                       onClick={async () => {
                         try {
                           await tenantService.runShortlist(instId, d.id);
                           await refresh();
-                          notify("Computed advisory shortlist scores (Human approval still required).");
+                          notify(
+                            "Computed advisory shortlist scores (Human approval still required).",
+                          );
                         } catch (err) {
                           fail(err);
                         }
                       }}
-                      className="h-8 rounded border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-3 text-xs text-[#eef0f5]"
                     >
                       Run Advisory Shortlist
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
                       onClick={async () => {
                         try {
                           await tenantService.updateDrive(instId, d.id, {
@@ -551,10 +707,9 @@ export function TpoDashboard({
                           fail(err);
                         }
                       }}
-                      className="h-8 rounded border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-3 text-xs text-[#a3a9b8]"
                     >
                       {d.status === "open" ? "Close" : "Reopen"}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))}
@@ -572,14 +727,14 @@ export function TpoDashboard({
             {applications.map((app) => (
               <div
                 key={app.id}
-                className="rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4"
+                className="rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-sm font-medium text-[#eef0f5]">
+                    <p className="text-sm font-bold text-[#151313]">
                       {app.student_name} ({app.enrollment_number}) → {app.drive_title}
                     </p>
-                    <p className="font-mono text-xs text-[#7a8296]">
+                    <p className="tt-tabular font-mono text-xs text-[#6e6a68]">
                       Advisory Score: {app.ai_advisory_score}% · CGPA {app.cgpa}
                     </p>
                   </div>
@@ -589,15 +744,16 @@ export function TpoDashboard({
                         ? "success"
                         : app.human_decision === "rejected"
                           ? "danger"
-                          : "accent"
+                          : "warning"
                     }
                   >
                     {app.human_decision}
                   </StatusBadge>
                 </div>
-                <div className="mt-3 flex gap-2">
-                  <button
-                    type="button"
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
                     onClick={async () => {
                       try {
                         await tenantService.decideApplication(
@@ -612,12 +768,12 @@ export function TpoDashboard({
                         fail(err);
                       }
                     }}
-                    className="h-8 rounded bg-[#4ade80]/15 px-3 text-xs font-medium text-[#4ade80]"
                   >
                     Approve Candidate
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
                     onClick={async () => {
                       try {
                         await tenantService.decideApplication(
@@ -632,13 +788,18 @@ export function TpoDashboard({
                         fail(err);
                       }
                     }}
-                    className="h-8 rounded bg-[#e5484d]/15 px-3 text-xs font-medium text-[#fca5a5]"
                   >
                     Reject Candidate
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
+            {!applications.length ? (
+              <EmptyState
+                title="No applications queued for decision"
+                description="Student drive applications awaiting human-in-the-loop sign-off will appear here."
+              />
+            ) : null}
           </div>
         </Panel>
       ) : null}
@@ -659,10 +820,10 @@ export function TpoDashboard({
         <UnimplementedCapabilityNotice
           title="Placement Reports & Officer Notifications"
           status="PLANNED"
-          description="Scheduled CSV/PDF accreditation exports and async notification alerts are queued for post-PostgreSQL rollout."
+          description="Scheduled CSV/PDF accreditation exports and async notification alerts are queued for async worker pipelines."
           dependencies={[
-            "PostgreSQL 16 live database migration",
-            "RabbitMQ asynchronous export worker pipeline",
+            "Async export job queue worker",
+            "Notification delivery preferences per InstitutionMembership",
           ]}
         />
       ) : null}

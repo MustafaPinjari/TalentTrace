@@ -1,20 +1,104 @@
-import { apiRequest } from "@/lib/api-client";
+import { apiDownload, apiRequest } from "@/lib/api-client";
 import type {
   AssessmentAttempt,
   AuditLedgerResponse,
   DashboardOverviewResponse,
+  Department,
   DriveApplication,
   EducationRecord,
   EvidenceArtifact,
+  EvidenceRevision,
   InstitutionMembershipRecord,
+  PaginatedResponse,
   PlacementDrive,
   PracticalAssessment,
   RbacMatrixResponse,
   SkillCompetency,
   SkillGapResult,
+  StudentAnalytics,
+  StudentImportBatch,
+  StudentImportResponse,
   StudentProfile,
+  StudentStatus,
   UserProfile,
 } from "@/types/domain";
+
+function toQueryString(params?: Record<string, string | number | boolean | undefined | null>): string {
+  if (!params) return "";
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") {
+      sp.set(k, String(v));
+    }
+  }
+  const qs = sp.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export interface EvidenceSubmitPayload {
+  kind: EvidenceArtifact["kind"];
+  title: string;
+  source_url?: string;
+  summary: string;
+  claimed_skills?: string[];
+  tags?: string[];
+  academic_term?: string;
+  course_or_project_code?: string;
+  team_role?: string;
+  attachment?: File | null;
+}
+
+function buildEvidenceBody(payload: Partial<EvidenceSubmitPayload>): {
+  body: FormData | string;
+} {
+  if (payload.attachment instanceof File) {
+    const fd = new FormData();
+    if (payload.kind !== undefined) fd.append("kind", payload.kind);
+    if (payload.title !== undefined) fd.append("title", payload.title);
+    if (payload.source_url !== undefined) fd.append("source_url", payload.source_url);
+    if (payload.summary !== undefined) fd.append("summary", payload.summary);
+    if (payload.academic_term !== undefined) fd.append("academic_term", payload.academic_term);
+    if (payload.course_or_project_code !== undefined) {
+      fd.append("course_or_project_code", payload.course_or_project_code);
+    }
+    if (payload.team_role !== undefined) fd.append("team_role", payload.team_role);
+    for (const skill of payload.claimed_skills ?? []) {
+      fd.append("claimed_skills", skill);
+    }
+    for (const tag of payload.tags ?? []) {
+      fd.append("tags", tag);
+    }
+    fd.append("attachment", payload.attachment);
+    return { body: fd };
+  }
+  const { attachment: _unused, ...jsonPayload } = payload;
+  void _unused;
+  return { body: JSON.stringify(jsonPayload) };
+}
+
+export interface StudentQueryParams {
+  q?: string;
+  department_id?: string;
+  status?: StudentStatus | "";
+  graduation_year?: number | string;
+  min_cgpa?: string;
+  ordering?: string;
+  consented_only?: boolean;
+  page?: number;
+  page_size?: number;
+}
+
+export interface EvidenceQueryParams {
+  q?: string;
+  kind?: EvidenceArtifact["kind"] | "";
+  verification_status?: EvidenceArtifact["verification_status"] | "";
+  student_id?: string;
+  tag?: string;
+  include_archived?: boolean;
+  ordering?: string;
+  page?: number;
+  page_size?: number;
+}
 
 export const authService = {
   login: (email: string, password: string) =>
@@ -28,8 +112,79 @@ export const authService = {
 };
 
 export const tenantService = {
-  listStudents: (instId: string) =>
-    apiRequest<StudentProfile[]>(`/tenants/institutions/${instId}/students/`),
+  listDepartments: (instId: string, activeOnly = false) =>
+    apiRequest<Department[]>(
+      `/tenants/institutions/${instId}/departments/${activeOnly ? "?active_only=true" : ""}`,
+    ),
+  createDepartment: (
+    instId: string,
+    payload: { code: string; name: string; is_active?: boolean },
+  ) =>
+    apiRequest<Department>(`/tenants/institutions/${instId}/departments/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateDepartment: (
+    instId: string,
+    departmentId: string,
+    payload: Partial<Pick<Department, "code" | "name" | "is_active">>,
+  ) =>
+    apiRequest<Department>(
+      `/tenants/institutions/${instId}/departments/${departmentId}/`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  listStudents: (instId: string, params?: Omit<StudentQueryParams, "page" | "page_size">) =>
+    apiRequest<StudentProfile[]>(
+      `/tenants/institutions/${instId}/students/${toQueryString(params as Record<string, string | number | boolean | undefined>)}`,
+    ),
+  listStudentsPage: (instId: string, params: StudentQueryParams) =>
+    apiRequest<PaginatedResponse<StudentProfile>>(
+      `/tenants/institutions/${instId}/students/${toQueryString({
+        ...params,
+        page: params.page ?? 1,
+        page_size: params.page_size ?? 12,
+      })}`,
+    ),
+  onboardStudent: (
+    instId: string,
+    payload: {
+      enrollment_number: string;
+      department_ref?: string | null;
+      department?: string;
+      graduation_year: number;
+      github_username?: string;
+      portfolio_url?: string;
+      bio?: string;
+      career_interests?: string[];
+      soft_skills?: string[];
+    },
+  ) =>
+    apiRequest<StudentProfile>(`/tenants/institutions/${instId}/students/onboard/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  createStudent: (
+    instId: string,
+    payload: {
+      email: string;
+      full_name?: string;
+      enrollment_number: string;
+      department_ref?: string | null;
+      department?: string;
+      graduation_year: number;
+      cgpa: string | number;
+      status?: StudentStatus;
+      is_recruiter_visible?: boolean;
+    },
+  ) =>
+    apiRequest<StudentProfile>(`/tenants/institutions/${instId}/students/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   getMyStudentProfile: (instId: string) =>
     apiRequest<StudentProfile>(`/tenants/institutions/${instId}/students/me/`),
   updateMyStudentProfile: (
@@ -37,7 +192,12 @@ export const tenantService = {
     payload: Partial<
       Pick<
         StudentProfile,
-        "github_username" | "portfolio_url" | "bio" | "is_recruiter_visible"
+        | "github_username"
+        | "portfolio_url"
+        | "bio"
+        | "career_interests"
+        | "soft_skills"
+        | "is_recruiter_visible"
       >
     >,
   ) =>
@@ -45,17 +205,58 @@ export const tenantService = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  updateStudentAcademic: (
+    instId: string,
+    studentId: string,
+    payload: Partial<{
+      enrollment_number: string;
+      department_ref: string | null;
+      department: string;
+      graduation_year: number;
+      cgpa: string | number;
+      status: StudentStatus;
+    }>,
+  ) =>
+    apiRequest<StudentProfile>(`/tenants/institutions/${instId}/students/${studentId}/`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  getStudentAnalytics: (instId: string, departmentId?: string) =>
+    apiRequest<StudentAnalytics>(
+      `/tenants/institutions/${instId}/students/analytics/${toQueryString({
+        department_id: departmentId,
+      })}`,
+    ),
+  listStudentImportBatches: (instId: string) =>
+    apiRequest<StudentImportBatch[]>(`/tenants/institutions/${instId}/students/import/`),
+  importStudentsCsv: (instId: string, file: File, dryRun: boolean) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("dry_run", dryRun ? "true" : "false");
+    return apiRequest<StudentImportResponse>(
+      `/tenants/institutions/${instId}/students/import/`,
+      {
+        method: "POST",
+        body: fd,
+      },
+    );
+  },
   getDashboard: (instId: string) =>
     apiRequest<DashboardOverviewResponse>(
       `/tenants/institutions/${instId}/dashboard/`,
     ),
   getRbacMatrix: (instId: string) =>
     apiRequest<RbacMatrixResponse>(`/tenants/institutions/${instId}/rbac/`),
-  listEducation: (instId: string) =>
-    apiRequest<EducationRecord[]>(`/tenants/institutions/${instId}/students/education/`),
+  listEducation: (instId: string, studentId?: string) =>
+    apiRequest<EducationRecord[]>(
+      `/tenants/institutions/${instId}/students/education/${toQueryString({
+        student_id: studentId,
+      })}`,
+    ),
   addEducation: (
     instId: string,
     payload: {
+      student_id?: string;
       degree: string;
       institution_name: string;
       field_of_study?: string;
@@ -68,23 +269,96 @@ export const tenantService = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-
-  listEvidence: (instId: string) =>
-    apiRequest<EvidenceArtifact[]>(`/tenants/institutions/${instId}/evidence/`),
-  submitEvidence: (
+  updateEducation: (
     instId: string,
-    payload: {
-      kind: EvidenceArtifact["kind"];
-      title: string;
-      source_url: string;
-      summary: string;
-      claimed_skills: string[];
-    },
+    eduId: string,
+    payload: Partial<{
+      degree: string;
+      institution_name: string;
+      field_of_study: string;
+      start_year: number;
+      end_year: number | null;
+      grade: string;
+      is_verified_by_institution: boolean;
+    }>,
   ) =>
-    apiRequest<EvidenceArtifact>(`/tenants/institutions/${instId}/evidence/`, {
-      method: "POST",
-      body: JSON.stringify(payload),
+    apiRequest<EducationRecord>(
+      `/tenants/institutions/${instId}/students/education/${eduId}/`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    ),
+  deleteEducation: (instId: string, eduId: string) =>
+    apiRequest<void>(`/tenants/institutions/${instId}/students/education/${eduId}/`, {
+      method: "DELETE",
     }),
+
+  listEvidence: (instId: string, params?: Omit<EvidenceQueryParams, "page" | "page_size">) =>
+    apiRequest<EvidenceArtifact[]>(
+      `/tenants/institutions/${instId}/evidence/${toQueryString(params as Record<string, string | number | boolean | undefined>)}`,
+    ),
+  listEvidencePage: (instId: string, params: EvidenceQueryParams) =>
+    apiRequest<PaginatedResponse<EvidenceArtifact>>(
+      `/tenants/institutions/${instId}/evidence/${toQueryString({
+        ...params,
+        page: params.page ?? 1,
+        page_size: params.page_size ?? 10,
+      })}`,
+    ),
+  submitEvidence: (instId: string, payload: EvidenceSubmitPayload) => {
+    const { body } = buildEvidenceBody(payload);
+    return apiRequest<EvidenceArtifact>(`/tenants/institutions/${instId}/evidence/`, {
+      method: "POST",
+      body,
+    });
+  },
+  updateEvidence: (
+    instId: string,
+    evidenceId: string,
+    payload: Partial<EvidenceSubmitPayload>,
+  ) => {
+    const { body } = buildEvidenceBody(payload);
+    return apiRequest<EvidenceArtifact>(
+      `/tenants/institutions/${instId}/evidence/${evidenceId}/`,
+      {
+        method: "PATCH",
+        body,
+      },
+    );
+  },
+  archiveEvidence: (instId: string, evidenceId: string) =>
+    apiRequest<void>(`/tenants/institutions/${instId}/evidence/${evidenceId}/`, {
+      method: "DELETE",
+    }),
+  resubmitEvidence: (
+    instId: string,
+    evidenceId: string,
+    payload: Partial<EvidenceSubmitPayload>,
+  ) => {
+    const { body } = buildEvidenceBody(payload);
+    return apiRequest<EvidenceArtifact>(
+      `/tenants/institutions/${instId}/evidence/${evidenceId}/resubmit/`,
+      {
+        method: "POST",
+        body,
+      },
+    );
+  },
+  listEvidenceRevisions: (instId: string, evidenceId: string) =>
+    apiRequest<EvidenceRevision[]>(
+      `/tenants/institutions/${instId}/evidence/${evidenceId}/revisions/`,
+    ),
+  downloadEvidenceAttachment: (
+    instId: string,
+    evidenceId: string,
+    version?: number,
+    fallbackName = "evidence_attachment",
+  ) =>
+    apiDownload(
+      `/tenants/institutions/${instId}/evidence/${evidenceId}/download/${toQueryString({ version })}`,
+      fallbackName,
+    ),
   analyzeEvidence: (instId: string, evidenceId: string) =>
     apiRequest<EvidenceArtifact>(
       `/tenants/institutions/${instId}/evidence/${evidenceId}/analyze/`,

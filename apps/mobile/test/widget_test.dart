@@ -6,24 +6,32 @@ import 'package:talenttrace_mobile/features/authentication/auth_provider.dart';
 import 'package:talenttrace_mobile/models/auth_models.dart';
 
 void main() {
-  testWidgets('Unauthenticated user lands on TalentTrace sign-in screen', (
-    WidgetTester tester,
-  ) async {
+  testWidgets(
+      'Unauthenticated user opens landing page first, navigates to login, and sees no exposed password',
+      (WidgetTester tester) async {
     await tester.pumpWidget(
       const ProviderScope(
-        child: TalentTraceApp(),
+        child: TalentTraceApp(allowRuntimeFontFetch: false),
       ),
     );
 
+    // Landing screen renders first
     expect(find.text('TalentTrace'), findsOneWidget);
     expect(
       find.text('From Claimed Skills to Demonstrated Capabilities.'),
       findsOneWidget,
     );
+    expect(find.text('Enter Workspace & Sign In'), findsOneWidget);
+
+    // Tapping CTA opens LoginScreen
+    await tester.tap(find.text('Enter Workspace & Sign In'));
+    await tester.pumpAndSettle();
+
     expect(find.text('Sign In'), findsOneWidget);
+    expect(find.textContaining('DemoPassword!2026'), findsNothing);
   });
 
-  testWidgets('Role routing, multi-institution switching, and 401 session expiration', (
+  testWidgets('Student bottom nav, multi-institution switching, and 401 session expiration', (
     WidgetTester tester,
   ) async {
     final container = ProviderContainer();
@@ -32,7 +40,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const TalentTraceApp(),
+        child: const TalentTraceApp(allowRuntimeFontFetch: false),
       ),
     );
 
@@ -74,6 +82,11 @@ void main() {
     expect(find.text('STUDENT COMPETENCY WORKSPACE'), findsOneWidget);
     expect(find.text('evidence.submit'), findsOneWidget);
 
+    // Bottom NavigationBar switches cleanly to Evidence tab
+    await tester.tap(find.text('Evidence'));
+    await tester.pumpAndSettle();
+    expect(find.text('Submit Evidence Artifact'), findsOneWidget);
+
     // Switching institution switches verified role & route cleanly
     container.read(authControllerProvider.notifier).selectInstitution('inst-beta');
     await tester.pumpAndSettle();
@@ -81,14 +94,10 @@ void main() {
     expect(find.text('T&P OFFICER OPERATIONS WORKSPACE'), findsOneWidget);
     expect(find.text('evidence.review'), findsOneWidget);
 
-    // 401 session expiration returns user to login screen cleanly
+    // 401 session expiration returns user to public flow cleanly
     container.read(authControllerProvider.notifier).handleSessionExpired();
     await tester.pumpAndSettle();
 
-    expect(find.text('Sign In'), findsOneWidget);
-    expect(
-      find.text('Session expired (401). Please sign in again.'),
-      findsOneWidget,
-    );
+    expect(find.text('Enter Workspace & Sign In'), findsOneWidget);
   });
 }

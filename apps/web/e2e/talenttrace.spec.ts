@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
+import path from "path";
 
 const PASSWORD = "DemoPassword!2026";
+const SCREENSHOT_DIR =
+  "C:/Users/mustafa/.gemini/antigravity/brain/774eac6d-f0db-48de-b6d9-de44266458a6/screenshots";
 
 async function loginAs(
   page: import("@playwright/test").Page,
@@ -8,13 +11,91 @@ async function loginAs(
   expectedHeadingPattern: RegExp,
 ) {
   await page.goto("/");
-  await page.getByLabel("Institutional email").fill(email);
-  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Institutional email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: /^Sign in$/i }).click();
   await expect(page.getByText(expectedHeadingPattern)).toBeVisible({ timeout: 15_000 });
 }
 
-test.describe("TalentTrace RBAC, Multi-Tenancy, and Dashboard E2E", () => {
+async function assertNoHorizontalOverflow(page: import("@playwright/test").Page) {
+  const hasOverflow = await page.evaluate(() => {
+    return document.documentElement.scrollWidth > window.innerWidth + 1;
+  });
+  expect(hasOverflow).toBe(false);
+}
+
+test.describe("TalentTrace RBAC, Multi-Tenancy, and Complete Redesign E2E", () => {
+  test("landing page opens first, dedicated /login works, and auth never exposes demo passwords", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", { name: /From claimed skills to verified campus capabilities/i }),
+    ).toBeVisible();
+    await expect(page.getByText(/Talent deserves to be verified\./i)).toBeVisible();
+    await expect(page.getByText(/© 2026 TalentTrace\. All rights reserved\./i)).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("DemoPassword!2026");
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "landing_desktop_1440.png"),
+      fullPage: true,
+    });
+
+    const footer = page.locator('footer[aria-label="TalentTrace editorial site footer"]');
+    await footer.scrollIntoViewIfNeeded();
+    await expect(footer).toBeVisible();
+    await expect(footer).toHaveCSS("background-color", "rgb(247, 247, 245)");
+    await expect(footer.getByText("LET'S BUILD TRUST IN TALENT")).toBeVisible();
+    await expect(footer.getByRole("heading", { name: /Talent deserves to be verified\./i })).toBeVisible();
+    await expect(footer.getByRole("link", { name: /Enter Workspace/i })).toBeVisible();
+    await expect(footer.getByText("© 2026 TalentTrace. All rights reserved.")).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await footer.screenshot({
+      path: path.join(SCREENSHOT_DIR, "footer_desktop_1440.png"),
+    });
+
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await assertNoHorizontalOverflow(page);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await footer.screenshot({
+      path: path.join(SCREENSHOT_DIR, "footer_tablet_1024.png"),
+    });
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "landing_tablet_768.png"),
+    });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await footer.screenshot({
+      path: path.join(SCREENSHOT_DIR, "footer_tablet_768.png"),
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "landing_mobile_390.png"),
+    });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await footer.screenshot({
+      path: path.join(SCREENSHOT_DIR, "footer_mobile_390.png"),
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/login");
+    await expect(page.getByRole("heading", { name: /From claimed skills to verified capabilities/i })).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("DemoPassword!2026");
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "login_desktop_1440.png"),
+    });
+
+    expect(errors).toEqual([]);
+  });
+
   test("authentication: invalid login fails, unauthenticated /dashboard redirects, session expiration & logout invalidate session", async ({
     page,
     context,
@@ -22,8 +103,8 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Dashboard E2E", () => {
     await page.goto("/dashboard/student");
     await expect(page.getByRole("button", { name: /^Sign in$/i })).toBeVisible();
 
-    await page.getByLabel("Institutional email").fill("student@quasar.edu");
-    await page.getByLabel("Password").fill("WrongPassword!");
+    await page.getByLabel("Institutional email", { exact: true }).fill("student@quasar.edu");
+    await page.getByLabel("Password", { exact: true }).fill("WrongPassword!");
     await page.getByRole("button", { name: /^Sign in$/i }).click();
     await expect(page.getByText(/Invalid email or password/i)).toBeVisible();
 
@@ -44,13 +125,25 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Dashboard E2E", () => {
     await expect(page.getByRole("button", { name: /^Sign in$/i })).toBeVisible();
   });
 
-  test("student workspace: role navigation, admin route block (403 mismatch), and skill gap", async ({
+  test("student workspace: role navigation, responsive screenshots, admin route block (403 mismatch), and skill gap", async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await loginAs(page, "student@quasar.edu", /STUDENT WORKSPACE/i);
     await expect(page.getByRole("button", { name: "Evidence Vault" })).toBeVisible();
     await expect(page.getByRole("button", { name: "RBAC Policy Matrix" })).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "student_desktop_1440.png"),
+    });
 
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "student_mobile_390.png"),
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
     // Direct navigation to admin workspace shows 403 mismatch guard
     await page.goto("/dashboard/admin");
     await expect(page.getByText(/403 · WORKSPACE ROLE MISMATCH/i)).toBeVisible();
@@ -63,15 +156,25 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Dashboard E2E", () => {
     await expect(page.getByText(/Readiness:/i)).toBeVisible();
   });
 
-  test("tp_officer workspace: student directory, evidence verification controls, and placement decisions", async ({
+  test("tp_officer workspace: student directory, evidence verification controls, and tablet screenshot", async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await loginAs(page, "officer@quasar.edu", /TRAINING & PLACEMENT OFFICER WORKSPACE/i);
-    await expect(page).toHaveURL(/\/dashboard\/tpo/);
+    await expect(page.getByText(/Institutional Students/i)).toBeVisible({ timeout: 10_000 });
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "tpo_desktop_1440.png"),
+    });
 
+    await page.setViewportSize({ width: 768, height: 1024 });
     await page.getByRole("button", { name: "Student Directory" }).click();
     await expect(page.getByText(/Aarav Deshmukh/i).first()).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "tpo_tablet_768.png"),
+    });
 
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("button", { name: "Evidence Review" }).click();
     await expect(page.getByRole("button", { name: "Verify Artifact" }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Reject Artifact" }).first()).toBeVisible();
@@ -80,9 +183,13 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Dashboard E2E", () => {
   test("recruiter workspace: consent filtering hides non-consented peer Priya Nair and enables own job management", async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await loginAs(page, "recruiter@quasar.edu", /CONSENT-SCOPED RECRUITER WORKSPACE/i);
     await expect(page).toHaveURL(/\/dashboard\/recruiter/);
     await expect(page.getByText(/Privacy boundary active/i)).toBeVisible();
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "recruiter_desktop_1440.png"),
+    });
 
     await page.getByRole("button", { name: "Candidate Discovery" }).click();
     await expect(page.getByText(/Aarav Deshmukh/i).first()).toBeVisible();
@@ -93,8 +200,12 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Dashboard E2E", () => {
   test("university_admin workspace: membership & RBAC matrix accessible; operational review buttons absent", async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await loginAs(page, "admin@quasar.edu", /UNIVERSITY GOVERNANCE & RBAC/i);
-    await expect(page).toHaveURL(/\/dashboard\/admin/);
+    await expect(page.getByText(/Active Memberships/i).first()).toBeVisible({ timeout: 10_000 });
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "admin_desktop_1440.png"),
+    });
 
     await expect(page.getByRole("button", { name: "Evidence Review" })).toHaveCount(0);
 
@@ -121,5 +232,64 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Dashboard E2E", () => {
     await instSelect.selectOption(zenithOption!);
     await expect(page).toHaveURL(/\/dashboard\/tpo/);
     await expect(page.getByText(/TRAINING & PLACEMENT OFFICER WORKSPACE/i)).toBeVisible();
+  });
+
+  test("M4 student & TPO workflows: evidence vault multipart/version UI, TPO analytics & standing controls, admin read-only separation", async ({
+    page,
+  }) => {
+    await loginAs(page, "student@quasar.edu", /STUDENT WORKSPACE/i);
+    await page.getByRole("button", { name: "Evidence Vault" }).click();
+    await expect(page.getByText(/Submit Evidence Artifact/i)).toBeVisible();
+
+    const uniqueTitle = `E2E Evidence ${Date.now()}`;
+    await page.getByPlaceholder("Artifact title").fill(uniqueTitle);
+    await page
+      .getByPlaceholder("Technical implementation summary and verification notes")
+      .fill("Playwright M4 verification artifact with PDF proof.");
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: "m4_e2e_proof.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\nTalentTrace M4 Playwright Proof\n"),
+    });
+    await page.getByRole("button", { name: "Submit Evidence" }).click();
+    await expect(page.getByText(uniqueTitle).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: /Download \(m4_e2e_proof\.pdf\)/i })).toBeVisible();
+
+    const card = page
+      .locator('[data-testid="evidence-artifact-card"]', { hasText: uniqueTitle })
+      .first();
+    await card.getByRole("button", { name: "Edit Draft" }).click();
+    const updatedTitle = `${uniqueTitle} Draft`;
+    await card.getByPlaceholder("Title").fill(updatedTitle);
+    await card.getByRole("button", { name: "Save Draft" }).click();
+    await expect(page.getByText(updatedTitle).first()).toBeVisible({ timeout: 10_000 });
+
+    const updatedCard = page
+      .locator('[data-testid="evidence-artifact-card"]', { hasText: updatedTitle })
+      .first();
+    await updatedCard.getByRole("button", { name: /Resubmit v2/i }).click();
+    await updatedCard.getByRole("button", { name: /^Submit v2$/i }).click();
+    await expect(updatedCard.getByText("v2", { exact: true })).toBeVisible({ timeout: 10_000 });
+
+    await updatedCard.getByRole("button", { name: "Revisions" }).click();
+    await expect(updatedCard.getByText(/Append-Only Version History/i)).toBeVisible();
+    await updatedCard.getByRole("button", { name: "Archive" }).click();
+    await page.getByRole("button", { name: "Archive Artifact" }).click();
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await loginAs(page, "officer@quasar.edu", /TRAINING & PLACEMENT OFFICER WORKSPACE/i);
+    await page.getByRole("button", { name: "Student Directory" }).click();
+    await expect(page.getByText(/Total Cohort/i)).toBeVisible();
+    await expect(page.getByText(/Mean Cohort CGPA/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save Verified Standing" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await loginAs(page, "admin@quasar.edu", /UNIVERSITY GOVERNANCE & RBAC/i);
+    await page.getByRole("button", { name: "Institution Profile" }).click();
+    await expect(
+      page.getByText(/Departments & Cohort Standing \(Read-Only Oversight\)/i),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save Verified Standing" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add Department" })).toHaveCount(0);
   });
 });

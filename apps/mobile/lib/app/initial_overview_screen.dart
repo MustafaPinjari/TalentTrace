@@ -1,23 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/constants/app_routes.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/brand_widgets.dart';
 
 class InitialOverviewScreen extends StatelessWidget {
   const InitialOverviewScreen({super.key});
 
-  static const List<({String title, String detail})> _modules = [
+  static const List<({String title, String detail, Color bg})> _modules = [
     (
-      title: 'Evidence & Competency Profile',
-      detail: 'Submit project repositories, certificates, and track verified skills.',
+      title: 'Evidence Vault & SHA-256 Versioning',
+      detail: 'Submit project repositories, certificates, and verified artifacts.',
+      bg: AppTheme.pureWhite,
     ),
     (
-      title: 'Skill-Gap & Learning Path',
-      detail: 'Inspect role benchmarks and follow personalized upskilling milestones.',
+      title: 'Skill-Gap & Competency Verification',
+      detail: 'Inspect role benchmarks, officer verification states, and next steps.',
+      bg: AppTheme.lavenderSoft,
     ),
     (
-      title: 'Assessments & Placements',
-      detail: 'Complete practical verification checks and track campus drive approvals.',
+      title: 'Consent-First Campus Placements',
+      detail: 'Control recruiter dossier visibility and track human-approved outcomes.',
+      bg: AppTheme.yellowSoft,
     ),
   ];
 
@@ -25,17 +31,23 @@ class InitialOverviewScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text(AppConfig.appName),
-        actions: const [
+        title: const Row(
+          children: [
+            TalentTraceMark(size: 32),
+            SizedBox(width: 10),
+            Text(AppConfig.appName),
+          ],
+        ),
+        actions: [
           Padding(
-            padding: EdgeInsets.only(right: 16),
-            child: Center(
-              child: Text(
-                'Quasar 5.0 · PS03',
+            padding: const EdgeInsets.only(right: 12),
+            child: TextButton(
+              onPressed: () => context.go(AppRoutes.login),
+              child: const Text(
+                'Sign In',
                 style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.accentOrange,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.coralOrange,
                 ),
               ),
             ),
@@ -46,84 +58,87 @@ class InitialOverviewScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppTheme.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.accentOrange.withValues(alpha: 0.5)),
-              ),
-              child: const Column(
+            const Center(child: TalentTraceFullLogo(height: 62)),
+            const SizedBox(height: 16),
+            TalentTraceInkCard(
+              backgroundColor: AppTheme.lavenderSoft,
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'TEAM CHAOS · MOBILE COMPANION',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                      color: AppTheme.accentOrange,
-                    ),
+                  const TalentTraceBrandBadge(
+                    label: 'CAMPUS PLACEMENT INTELLIGENCE',
+                    backgroundColor: AppTheme.sunshineYellow,
+                    textColor: AppTheme.inkBlack,
+                    borderColor: AppTheme.inkBlack,
                   ),
-                  SizedBox(height: 10),
-                  Text(
+                  const SizedBox(height: 14),
+                  const Text(
                     AppConfig.tagline,
                     style: TextStyle(
-                      fontSize: 22,
+                      fontSize: 26,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.textPrimary,
+                      height: 1.15,
+                      color: AppTheme.inkBlack,
                     ),
                   ),
-                  SizedBox(height: 8),
-                  Text(
-                    'Agentic Placement Intelligence & Verified Competency Platform. '
-                    'Feature modules are scaffolded and ready for API integration.',
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Multi-tenant competency verification, T&P placement review, and consent-scoped recruiter discovery in one platform.',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 15,
                       height: 1.45,
                       color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: FilledButton.icon(
+                      onPressed: () => context.go(AppRoutes.login),
+                      icon: const Icon(Icons.login),
+                      label: const Text('Enter Workspace & Sign In'),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
             const Text(
-              'Scaffolded Capabilities',
+              'Verified Placement Lifecycle',
               style: TextStyle(
-                fontSize: 15,
+                fontSize: 18,
                 fontWeight: FontWeight.w700,
-                color: AppTheme.textPrimary,
+                color: AppTheme.inkBlack,
               ),
             ),
             const SizedBox(height: 12),
             ..._modules.map(
               (module) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          module.title,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textPrimary,
-                          ),
+                padding: const EdgeInsets.only(bottom: 14),
+                child: TalentTraceInkCard(
+                  backgroundColor: module.bg,
+                  shadowOffset: 3,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        module.title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.inkBlack,
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          module.detail,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppTheme.textSecondary,
-                          ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        module.detail,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: AppTheme.textSecondary,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),

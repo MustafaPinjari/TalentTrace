@@ -53,6 +53,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
+if "%CORS_ALLOWED_ORIGINS%"=="" set "CORS_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost:8090,http://127.0.0.1:8090"
+if "%CSRF_TRUSTED_ORIGINS%"=="" set "CSRF_TRUSTED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost:8090,http://127.0.0.1:8090"
+
 echo [4/4] Starting Django Core API on http://localhost:8000 ...
 echo       Health:  http://localhost:8000/api/v1/health/
 echo       Swagger: http://localhost:8000/api/docs/

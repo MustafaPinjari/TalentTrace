@@ -6,50 +6,45 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.db import models
+from django.db.models.fields.files import FieldFile
 
+from evidence.validators import (
+    ALLOWED_EVIDENCE_EXTENSIONS,
+    MAX_EVIDENCE_FILE_BYTES,
+    sanitize_uploaded_filename,
+    validate_evidence_attachment,
+)
 from students.models import StudentProfile
 from tenants.models import TenantScopedModel
-
-ALLOWED_EVIDENCE_EXTENSIONS = {
-    ".pdf",
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".md",
-    ".txt",
-    ".zip",
-}
-MAX_EVIDENCE_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
-
-
-def validate_evidence_attachment(uploaded_file) -> None:
-    """Validate uploaded evidence attachments to reject scripts and oversized blobs."""
-    if uploaded_file is None:
-        return
-    ext = os.path.splitext(uploaded_file.name or "")[1].lower()
-    if ext not in ALLOWED_EVIDENCE_EXTENSIONS:
-        raise ValidationError(
-            f"Unsupported file extension '{ext}'. Allowed: {sorted(ALLOWED_EVIDENCE_EXTENSIONS)}"
-        )
-    if uploaded_file.size > MAX_EVIDENCE_FILE_BYTES:
-        raise ValidationError("Evidence attachment exceeds the 5 MB limit.")
 
 
 def compute_file_sha256(file_field) -> str:
     """Stream-compute SHA-256 hex digest of an uploaded or stored file without exhausting memory."""
     if not file_field:
         return ""
-    file_obj = getattr(file_field, "file", file_field)
-    if file_obj is None:
-        return ""
+
     hasher = hashlib.sha256()
     pos = None
     opened_here = False
+    is_field_file = isinstance(file_field, FieldFile)
+    file_obj = None
+
     try:
-        if getattr(file_obj, "closed", False):
-            file_field.open("rb")
+        if is_field_file:
+            existing_file = getattr(file_field, "_file", None)
+            if existing_file is None or getattr(existing_file, "closed", False):
+                file_field.open("rb")
+                opened_here = True
+            file_obj = file_field.file
+        else:
             file_obj = getattr(file_field, "file", file_field)
-            opened_here = True
+            if file_obj is None:
+                return ""
+            if getattr(file_obj, "closed", False) and hasattr(file_field, "open"):
+                file_field.open("rb")
+                file_obj = getattr(file_field, "file", file_field)
+                opened_here = True
+
         if hasattr(file_obj, "tell"):
             try:
                 pos = file_obj.tell()
@@ -68,7 +63,7 @@ def compute_file_sha256(file_field) -> str:
     except (OSError, ValueError):
         return ""
     finally:
-        if hasattr(file_obj, "seek") and not getattr(file_obj, "closed", True):
+        if file_obj is not None and hasattr(file_obj, "seek") and not getattr(file_obj, "closed", True):
             try:
                 file_obj.seek(pos if pos is not None else 0)
             except (OSError, ValueError):
@@ -207,8 +202,8 @@ class EvidenceArtifact(TenantScopedModel):
 
     def save(self, *args, **kwargs):
         if self.attachment and hasattr(self.attachment, "name"):
-            self.original_filename = self.original_filename or os.path.basename(
-                self.attachment.name
+            self.original_filename = sanitize_uploaded_filename(
+                self.original_filename or self.attachment.name
             )
             try:
                 self.file_size_bytes = self.attachment.size or self.file_size_bytes

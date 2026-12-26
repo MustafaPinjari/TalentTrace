@@ -2,16 +2,23 @@
 
 from decimal import Decimal
 import hashlib
+import io
 import tempfile
+import zipfile
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import TestCase, override_settings
+from rest_framework import status
+from rest_framework.test import APIClient
 
+from audit.models import AuditEvent
 from evidence.models import EvidenceArtifact, EvidenceRevision
+from evidence.validators import sanitize_uploaded_filename, validate_evidence_attachment
 from students.models import StudentProfile
-from tenants.models import Institution
+from tenants.models import Institution, InstitutionMembership, MembershipRole
 from tenants.rls import db_tenant_context
 
 User = get_user_model()
@@ -151,3 +158,375 @@ class EvidenceM1VersioningAndIntegrityTests(TestCase):
             )
             with self.assertRaises(ValidationError):
                 cross_rev.clean()
+
+    def test_magic_byte_zip_traversal_and_filename_validators(self) -> None:
+        # Spoofed PDF (HTML script renamed .pdf) rejected
+        spoof_pdf = SimpleUploadedFile("evil.pdf", b"<script>alert(1)</script>", content_type="application/pdf")
+        with self.assertRaises(ValidationError):
+            validate_evidence_attachment(spoof_pdf)
+
+        # Spoofed PNG & JPEG rejected
+        with self.assertRaises(ValidationError):
+            validate_evidence_attachment(SimpleUploadedFile("bad.png", b"NOT_A_PNG"))
+        with self.assertRaises(ValidationError):
+            validate_evidence_attachment(SimpleUploadedFile("bad.jpg", b"NOT_A_JPG"))
+
+        # Text/Markdown with XSS, PE header, or NUL byte rejected
+        with self.assertRaises(ValidationError):
+            validate_evidence_attachment(SimpleUploadedFile("xss.md", b"<script>evil()</script>"))
+        with self.assertRaises(ValidationError):
+            validate_evidence_attachment(SimpleUploadedFile("bin.txt", b"MZ\x90\x00executable"))
+
+        # Corrupt ZIP and ZIP with path traversal rejected
+        with self.assertRaises(ValidationError):
+            validate_evidence_attachment(SimpleUploadedFile("corrupt.zip", b"PK\x03\x04broken"))
+
+        traversal_buf = io.BytesIO()
+        with zipfile.ZipFile(traversal_buf, "w") as zf:
+            zf.writestr("../../outside.sh", "echo pwn")
+        with self.assertRaises(ValidationError):
+            validate_evidence_attachment(SimpleUploadedFile("trav.zip", traversal_buf.getvalue()))
+
+        # Valid PDF, PNG, JPEG, and clean ZIP succeed
+        validate_evidence_attachment(SimpleUploadedFile("ok.pdf", b"%PDF-1.5\nBody"))
+        validate_evidence_attachment(SimpleUploadedFile("ok.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"))
+        validate_evidence_attachment(SimpleUploadedFile("ok.jpg", b"\xff\xd8\xff\xe0JFIF"))
+
+        good_zip_buf = io.BytesIO()
+        with zipfile.ZipFile(good_zip_buf, "w") as zf:
+            zf.writestr("README.md", "# Clean repo archive\n")
+        validate_evidence_attachment(SimpleUploadedFile("repo.zip", good_zip_buf.getvalue()))
+
+        self.assertEqual(sanitize_uploaded_filename("../../../etc\\passwd\x00.pdf"), "passwd_.pdf")
+        self.assertEqual(sanitize_uploaded_filename(""), "attachment")
+
+
+class EvidenceLifecycleAndDownloadAPITests(TestCase):
+    """M3 API tests for multipart upload, filtering, draft PATCH, resubmit, revisions, archive, and download."""
+
+    def setUp(self) -> None:
+        self.client = APIClient()
+        self.inst_a = Institution.objects.create(name="M3 Alpha", slug="m3-a", code="M3A")
+        self.inst_b = Institution.objects.create(name="M3 Beta", slug="m3-b", code="M3B")
+
+        self.stud_a = User.objects.create_user(
+            email="m3.stud.a@example.edu", password="Password!2026", full_name="M3 Student A"
+        )
+        self.peer_a = User.objects.create_user(
+            email="m3.peer.a@example.edu", password="Password!2026", full_name="M3 Peer A"
+        )
+        self.tpo_a = User.objects.create_user(
+            email="m3.tpo.a@example.edu", password="Password!2026", full_name="M3 TPO A"
+        )
+        self.rec_a = User.objects.create_user(
+            email="m3.rec.a@example.edu", password="Password!2026", full_name="M3 Recruiter A"
+        )
+        self.tpo_b = User.objects.create_user(
+            email="m3.tpo.b@example.edu", password="Password!2026", full_name="M3 TPO B"
+        )
+
+        with db_tenant_context(self.inst_a.id):
+            InstitutionMembership.objects.create(
+                institution=self.inst_a, user=self.stud_a, role=MembershipRole.STUDENT
+            )
+            InstitutionMembership.objects.create(
+                institution=self.inst_a, user=self.peer_a, role=MembershipRole.STUDENT
+            )
+            InstitutionMembership.objects.create(
+                institution=self.inst_a, user=self.tpo_a, role=MembershipRole.TP_OFFICER
+            )
+            InstitutionMembership.objects.create(
+                institution=self.inst_a, user=self.rec_a, role=MembershipRole.RECRUITER
+            )
+            self.prof_a = StudentProfile.objects.create(
+                institution=self.inst_a,
+                user=self.stud_a,
+                enrollment_number="M3A01",
+                department="CSE",
+                cgpa=Decimal("8.80"),
+                is_recruiter_visible=True,
+            )
+            self.prof_peer = StudentProfile.objects.create(
+                institution=self.inst_a,
+                user=self.peer_a,
+                enrollment_number="M3A02",
+                department="CSE",
+                cgpa=Decimal("8.10"),
+            )
+
+        with db_tenant_context(self.inst_b.id):
+            InstitutionMembership.objects.create(
+                institution=self.inst_b, user=self.tpo_b, role=MembershipRole.TP_OFFICER
+            )
+
+    def _consume_and_close(self, response) -> bytes:
+        from django.core.signals import request_finished
+        from django.db import close_old_connections
+
+        try:
+            if hasattr(response, "streaming_content"):
+                # Consuming ClientHandler's closing_iterator_wrapper closes the response once with
+                # close_old_connections disconnected, then reconnects close_old_connections. Calling
+                # response.close() again afterwards would trigger close_old_connections mid-TestCase.
+                return b"".join(response.streaming_content)
+            return response.content
+        finally:
+            if not getattr(response, "closed", False):
+                request_finished.disconnect(close_old_connections)
+                try:
+                    response.close()
+                finally:
+                    request_finished.connect(close_old_connections)
+
+    def test_upload_filter_draft_patch_flag_resubmit_and_secure_version_download(self) -> None:
+        v1_bytes = b"%PDF-1.4\nArchitecture Proof v1\n"
+        v2_bytes = b"%PDF-1.4\nRevised Architecture Proof v2 with benchmarks\n"
+
+        with tempfile.TemporaryDirectory() as media_tmp:
+            with override_settings(MEDIA_ROOT=media_tmp):
+                # 1. Spoofed PDF rejected at upload serializer boundary
+                self.client.force_authenticate(user=self.stud_a)
+                bad_res = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/",
+                    {
+                        "kind": "project",
+                        "title": "Spoofed File",
+                        "summary": "Should be rejected by magic bytes.",
+                        "attachment": SimpleUploadedFile("fake.pdf", b"<html>xss</html>"),
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+                # 2. Valid multipart upload with tags & metadata
+                create_res = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/",
+                    {
+                        "kind": "project",
+                        "title": "Zero-Trust Ledger",
+                        "summary": "Built multi-tenant ledger prototype.",
+                        "claimed_skills": ["PostgreSQL"],
+                        "tags": ["security", "rls"],
+                        "academic_term": "Fall 2026",
+                        "course_or_project_code": "CS490",
+                        "team_role": "Lead",
+                        "attachment": SimpleUploadedFile(
+                            "../../report_v1.pdf", v1_bytes, content_type="application/pdf"
+                        ),
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+                ev_id = create_res.data["id"]
+                self.assertEqual(create_res.data["version"], 1)
+                self.assertEqual(create_res.data["file_sha256"], hashlib.sha256(v1_bytes).hexdigest())
+                self.assertEqual(create_res.data["original_filename"], "report_v1.pdf")
+                self.assertTrue(create_res.data["has_attachment"])
+
+                # 3. Search, tag filter & pagination
+                filtered = self.client.get(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/?tag=rls&q=Ledger&page=1&page_size=5"
+                )
+                self.assertEqual(filtered.status_code, status.HTTP_200_OK)
+                self.assertEqual(filtered.data["count"], 1)
+
+                # 4. Student can PATCH draft metadata before verification; peer cannot
+                self.client.force_authenticate(user=self.peer_a)
+                self.assertEqual(
+                    self.client.patch(
+                        f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/",
+                        {"title": "Peer Hijack"},
+                        format="json",
+                    ).status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+
+                self.client.force_authenticate(user=self.stud_a)
+                patch_res = self.client.patch(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/",
+                    {"title": "Zero-Trust Ledger Draft"},
+                    format="json",
+                )
+                self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+                self.assertEqual(patch_res.data["title"], "Zero-Trust Ledger Draft")
+
+                # 5. TPO flags v1 -> student resubmits v2 with new attachment
+                self.client.force_authenticate(user=self.tpo_a)
+                flag_res = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/verify/",
+                    {"verification_status": "flagged", "rejection_reason": "Add benchmark metrics"},
+                    format="json",
+                )
+                self.assertEqual(flag_res.status_code, status.HTTP_200_OK)
+
+                self.client.force_authenticate(user=self.stud_a)
+                resub_res = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/resubmit/",
+                    {
+                        "title": "Zero-Trust Ledger v2",
+                        "summary": "Added EXPLAIN ANALYZE benchmark metrics and composite FK verification.",
+                        "attachment": SimpleUploadedFile(
+                            "report_v2.pdf", v2_bytes, content_type="application/pdf"
+                        ),
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(resub_res.status_code, status.HTTP_200_OK)
+                self.assertEqual(resub_res.data["version"], 2)
+                self.assertEqual(resub_res.data["verification_status"], "submitted")
+                self.assertEqual(resub_res.data["rejection_reason"], "")
+                self.assertEqual(resub_res.data["file_sha256"], hashlib.sha256(v2_bytes).hexdigest())
+
+                # 6. Revision list shows v1 snapshot; recruiter denied before v2 verification
+                rev_res = self.client.get(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/revisions/"
+                )
+                self.assertEqual(rev_res.status_code, status.HTTP_200_OK)
+                self.assertEqual(len(rev_res.data), 1)
+                self.assertEqual(rev_res.data[0]["version_number"], 1)
+                self.assertEqual(rev_res.data[0]["verification_status"], "flagged")
+
+                self.client.force_authenticate(user=self.rec_a)
+                self.assertEqual(
+                    self.client.get(
+                        f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/download/"
+                    ).status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+
+                # 7. TPO verifies v2 -> artifact locked from PATCH/DELETE/resubmit (409)
+                self.client.force_authenticate(user=self.tpo_a)
+                ver_res = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/verify/",
+                    {"verification_status": "verified", "notes": "Verified v2 benchmarks"},
+                    format="json",
+                )
+                self.assertEqual(ver_res.status_code, status.HTTP_200_OK)
+
+                self.client.force_authenticate(user=self.stud_a)
+                for locked_req in (
+                    self.client.patch(
+                        f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/",
+                        {"title": "Illegal Mutate"},
+                        format="json",
+                    ),
+                    self.client.post(
+                        f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/resubmit/",
+                        {"title": "Illegal Resubmit"},
+                        format="json",
+                    ),
+                    self.client.delete(
+                        f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/"
+                    ),
+                ):
+                    self.assertEqual(locked_req.status_code, status.HTTP_409_CONFLICT)
+
+                # 8. Download security: Recruiter downloads verified v2, blocked from unverified v1;
+                #    Owner & TPO download exact bytes of both v2 and historical v1!
+                self.client.force_authenticate(user=self.rec_a)
+                dl_rec_v2 = self.client.get(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/download/"
+                )
+                self.assertEqual(dl_rec_v2.status_code, status.HTTP_200_OK)
+                self.assertEqual(dl_rec_v2["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(dl_rec_v2["Content-Security-Policy"], "sandbox")
+                self.assertIn("attachment;", dl_rec_v2["Content-Disposition"])
+                self.assertEqual(self._consume_and_close(dl_rec_v2), v2_bytes)
+
+                # Recruiter cannot view or download unverified v1 draft revision
+                rec_revs = self.client.get(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/revisions/"
+                )
+                self.assertEqual(rec_revs.status_code, status.HTTP_200_OK)
+                self.assertEqual(rec_revs.data, [])
+                self.assertEqual(
+                    self.client.get(
+                        f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/download/?version=1"
+                    ).status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+
+                # Owner & TPO download historical v1 attachment intact
+                self.client.force_authenticate(user=self.tpo_a)
+                dl_tpo_v1 = self.client.get(
+                    f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/download/?version=1"
+                )
+                self.assertEqual(dl_tpo_v1.status_code, status.HTTP_200_OK)
+                self.assertEqual(self._consume_and_close(dl_tpo_v1), v1_bytes)
+
+                # Cross-tenant & peer student downloads blocked
+                self.client.force_authenticate(user=self.peer_a)
+                self.assertEqual(
+                    self.client.get(
+                        f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/download/"
+                    ).status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+                self.client.force_authenticate(user=self.tpo_b)
+                expected_cross = (
+                    status.HTTP_404_NOT_FOUND
+                    if connection.vendor == "postgresql"
+                    else status.HTTP_403_FORBIDDEN
+                )
+                self.assertEqual(
+                    self.client.get(
+                        f"/api/v1/tenants/institutions/{self.inst_b.id}/evidence/{ev_id}/download/"
+                    ).status_code,
+                    expected_cross,
+                )
+
+    def test_soft_archive_non_verified_evidence_blocks_further_actions(self) -> None:
+        self.client.force_authenticate(user=self.stud_a)
+        created = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/",
+            {
+                "kind": "repository",
+                "title": "Draft To Archive",
+                "summary": "Exploratory repository draft before withdrawal.",
+            },
+            format="json",
+        )
+        ev_id = created.data["id"]
+
+        del_res = self.client.delete(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/"
+        )
+        self.assertEqual(del_res.status_code, status.HTTP_204_NO_CONTENT)
+
+        # Hidden from default list, visible with ?include_archived=true
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/"
+            ).data,
+            [],
+        )
+        with_arch = self.client.get(
+            f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/?include_archived=true"
+        )
+        self.assertEqual(len(with_arch.data), 1)
+        self.assertTrue(with_arch.data[0]["is_archived"])
+
+        # Archived artifact rejects edits, resubmit, analyze, and verify with 409
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/",
+                {"title": "Revive"},
+                format="json",
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+        self.client.force_authenticate(user=self.tpo_a)
+        self.assertEqual(
+            self.client.post(
+                f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{ev_id}/verify/",
+                {"verification_status": "verified"},
+                format="json",
+            ).status_code,
+            status.HTTP_409_CONFLICT,
+        )
+        with db_tenant_context(self.inst_a.id):
+            self.assertTrue(
+                AuditEvent.objects.filter(
+                    institution=self.inst_a, action="evidence.archived"
+                ).exists()
+            )

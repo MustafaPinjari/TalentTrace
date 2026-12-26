@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
+import { BrandMark } from "@/components/ui/BrandMark";
 import { getDashboardPath } from "@/config/navigation";
 import { authService } from "@/services/talenttrace";
 
@@ -30,8 +31,9 @@ export default function DashboardRedirectPage() {
   }, [router]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#0b0d14] text-sm text-[#7a8296]">
-      Resolving verified institutional workspace...
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f7f7f5] text-sm text-[#4a4746]">
+      <BrandMark size={36} />
+      <p className="font-medium">Resolving verified institutional workspace...</p>
     </div>
   );
 }

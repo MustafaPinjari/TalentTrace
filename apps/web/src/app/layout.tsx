@@ -1,4 +1,10 @@
 import type { Metadata } from "next";
+import "@fontsource/kodchasan/400.css";
+import "@fontsource/kodchasan/500.css";
+import "@fontsource/kodchasan/600.css";
+import "@fontsource/kodchasan/700.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/500.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,7 +21,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-[#0b0d14] text-[#eef0f5]">
+      <body className="tt-editorial-canvas min-h-full flex flex-col bg-[#f7f7f5] text-[#151313]">
         {children}
       </body>
     </html>

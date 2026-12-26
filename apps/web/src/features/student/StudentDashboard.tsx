@@ -1,7 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import {
+  Award,
+  Briefcase,
+  CheckCircle2,
+  ClipboardCheck,
+  Compass,
+  FolderKanban,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
 
+import {
+  HorizontalBarChart,
+  ReadinessGauge,
+  StatProgressBar,
+  type ChartDatum,
+} from "@/components/charts/BrandCharts";
+import { CareerGrowthIllustration } from "@/components/illustrations/EditorialArtwork";
 import type { DashboardRenderContext } from "@/components/layout/DashboardShell";
 import {
   ModuleStatusList,
@@ -10,6 +27,16 @@ import {
   StatusBadge,
   UnimplementedCapabilityNotice,
 } from "@/components/shared/DashboardWidgets";
+import {
+  Badge,
+  Button,
+  DashboardLoadingSkeleton,
+  EmptyState,
+  InlineAlert,
+  Input,
+} from "@/components/ui/Primitives";
+import { EvidenceVaultWorkspace } from "@/features/evidence/EvidenceVaultWorkspace";
+import { StudentOnboardingAndProfilePanel } from "@/features/student/StudentOnboardingAndProfilePanel";
 import { ApiClientError } from "@/lib/api-client";
 import { tenantService } from "@/services/talenttrace";
 import type {
@@ -28,6 +55,7 @@ import type {
 export function StudentDashboard({
   membership,
   activeTab,
+  setActiveTab,
 }: DashboardRenderContext) {
   const instId = membership.institution_id;
 
@@ -46,17 +74,6 @@ export function StudentDashboard({
   const [applications, setApplications] = useState<DriveApplication[]>([]);
   const [skillGap, setSkillGap] = useState<SkillGapResult | null>(null);
 
-  // Form states
-  const [github, setGithub] = useState("");
-  const [portfolio, setPortfolio] = useState("");
-  const [bio, setBio] = useState("");
-
-  const [evKind, setEvKind] = useState<EvidenceArtifact["kind"]>("repository");
-  const [evTitle, setEvTitle] = useState("");
-  const [evUrl, setEvUrl] = useState("");
-  const [evSummary, setEvSummary] = useState("");
-  const [evSkills, setEvSkills] = useState("Python, Django");
-
   const [skillName, setSkillName] = useState("");
   const [skillCat, setSkillCat] = useState("Engineering");
   const [targetRole, setTargetRole] = useState("Backend Engineer");
@@ -64,15 +81,15 @@ export function StudentDashboard({
   const [subUrl, setSubUrl] = useState("");
   const [subNotes, setSubNotes] = useState("");
 
-  const notify = (msg: string) => {
+  const notify = useCallback((msg: string) => {
     setNotice(msg);
     setError(null);
     setTimeout(() => setNotice(null), 4000);
-  };
+  }, []);
 
-  const fail = (err: unknown) => {
+  const fail = useCallback((err: unknown) => {
     setError(err instanceof ApiClientError ? err.message : "Request failed.");
-  };
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -92,11 +109,6 @@ export function StudentDashboard({
       setOverview(dash);
       setProfile(meProf);
       setEducation(eduRows);
-      if (meProf) {
-        setGithub(meProf.github_username);
-        setPortfolio(meProf.portfolio_url);
-        setBio(meProf.bio);
-      }
       setEvidence(evs);
       setCompetencies(comps);
       setAssessments(assmts);
@@ -124,61 +136,151 @@ export function StudentDashboard({
 
   const metrics = overview?.metrics ?? {};
 
+  const skillsVerifiedCount = Number(metrics.skills_verified ?? 0);
+  const skillsTotalCount = Number(metrics.skills_total ?? competencies.length);
+  const verifiedReadinessRatio =
+    skillsTotalCount > 0 ? Math.round((skillsVerifiedCount / skillsTotalCount) * 100) : 0;
+
+  const evidenceStatusData: ChartDatum[] = evidence.length
+    ? [
+        {
+          label: "Verified",
+          value: evidence.filter((e) => e.verification_status === "verified").length,
+          color: "green",
+        },
+        {
+          label: "AI Analyzed",
+          value: evidence.filter((e) => e.verification_status === "analyzed").length,
+          color: "lavender",
+        },
+        {
+          label: "Submitted",
+          value: evidence.filter((e) => e.verification_status === "submitted").length,
+          color: "yellow",
+        },
+        {
+          label: "Flagged / Rejected",
+          value: evidence.filter(
+            (e) => e.verification_status === "flagged" || e.verification_status === "rejected",
+          ).length,
+          color: "coral",
+        },
+      ]
+    : [];
+
+  const topSkillsChart: ChartDatum[] = competencies.slice(0, 6).map((c) => ({
+    label: c.skill_name,
+    value: c.confidence_score,
+    color: c.verification_state === "verified" ? "coral" : "lavender",
+  }));
+
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(238,240,245,0.08)] pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e2dfd7] pb-5">
         <div>
-          <p className="font-mono text-xs text-[#fb923c]">STUDENT WORKSPACE</p>
-          <h1 className="mt-1 text-xl font-semibold text-[#eef0f5]">
+          <Badge tone="lavender">STUDENT WORKSPACE</Badge>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#151313] sm:text-3xl">
             {membership.institution_name}
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          className="h-8 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-3 text-xs text-[#eef0f5] hover:bg-[#1a1e28]"
-        >
+        <Button variant="secondary" size="sm" onClick={() => void refresh()}>
+          <RefreshCw className="h-3.5 w-3.5" />
           Refresh Data
-        </button>
+        </Button>
       </header>
 
-      {error ? (
-        <div className="rounded-lg border border-[rgba(248,113,113,0.3)] bg-[rgba(229,72,77,0.1)] px-4 py-2.5 text-sm text-[#fca5a5]">
-          {error}
-        </div>
-      ) : null}
+      {error ? <InlineAlert tone="error" message={error} onDismiss={() => setError(null)} /> : null}
       {notice ? (
-        <div className="rounded-lg border border-[rgba(34,197,94,0.3)] bg-[rgba(34,197,94,0.1)] px-4 py-2.5 text-sm text-[#4ade80]">
-          {notice}
-        </div>
+        <InlineAlert tone="success" message={notice} onDismiss={() => setNotice(null)} />
       ) : null}
 
-      {loading ? (
-        <p className="text-sm text-[#7a8296]">Loading student dossier metrics...</p>
-      ) : null}
+      {loading ? <DashboardLoadingSkeleton /> : null}
 
       {activeTab === "overview" && !loading ? (
         <div className="space-y-6">
+          {/* Editorial Career Readiness Summary */}
+          <div className="grid gap-5 rounded-3xl border-2 border-[#151313] bg-[#f2eafe] p-5 sm:p-7 lg:grid-cols-12 shadow-[0_4px_0_#151313]">
+            <div className="flex flex-col justify-between gap-4 lg:col-span-8">
+              <div>
+                <Badge tone="yellow">Career Readiness Snapshot</Badge>
+                <h2 className="mt-2.5 text-xl font-bold text-[#151313] sm:text-2xl">
+                  Build verifiable engineering proof before campus drives begin.
+                </h2>
+                <p className="mt-2 max-w-2xl text-sm text-[#4a4746]">
+                  Every project repository, certificate, and assessment strengthens your
+                  verified competency graph and signals readiness to T&amp;P officers.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2.5">
+                <Button variant="primary" size="sm" onClick={() => setActiveTab("evidence")}>
+                  <FolderKanban className="h-4 w-4" />
+                  Submit Evidence
+                </Button>
+                <Button variant="ink" size="sm" onClick={() => setActiveTab("learning")}>
+                  <Compass className="h-4 w-4" />
+                  Explore Skill Gaps
+                </Button>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-4 rounded-2xl border border-[#151313] bg-white p-4 lg:col-span-4">
+              <ReadinessGauge
+                score={verifiedReadinessRatio}
+                label="Verified Skills"
+                sublabel={`${skillsVerifiedCount} of ${skillsTotalCount} skills verified`}
+              />
+              <CareerGrowthIllustration className="hidden h-16 w-20 sm:block" />
+            </div>
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
               label="Evidence Artifacts"
               value={String(metrics.evidence_total ?? evidence.length)}
               hint={`${metrics.evidence_verified ?? 0} verified by officer`}
+              icon={<FolderKanban className="h-4 w-4 text-[#ff5734]" />}
             />
             <StatCard
               label="Verified Skills"
-              value={`${metrics.skills_verified ?? 0} / ${metrics.skills_total ?? competencies.length}`}
-              accent
+              value={`${skillsVerifiedCount} / ${skillsTotalCount}`}
+              tone="yellow"
+              icon={<Award className="h-4 w-4" />}
             />
             <StatCard
               label="Assessments Passed"
               value={`${metrics.assessment_passed ?? 0} / ${metrics.assessment_attempts ?? attempts.length}`}
+              tone="lavender"
+              icon={<ClipboardCheck className="h-4 w-4 text-[#5a3494]" />}
             />
             <StatCard
               label="Recruiter Consent"
               value={profile?.is_recruiter_visible ? "Enabled" : "Private"}
               hint={`${metrics.applications_approved ?? 0} approved applications`}
+              icon={<ShieldCheck className="h-4 w-4 text-[#146c43]" />}
             />
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Panel
+              title="Evidence Pipeline Status"
+              subtitle="Live verification stages across your non-archived submissions."
+            >
+              <HorizontalBarChart
+                data={evidenceStatusData}
+                emptyLabel="Submit your first evidence artifact to track verification progress."
+              />
+            </Panel>
+
+            <Panel
+              title="Top Competency Confidence"
+              subtitle="Server-recorded verification confidence across your claimed skills."
+            >
+              <HorizontalBarChart
+                data={topSkillsChart}
+                maxOverride={100}
+                unit="%"
+                emptyLabel="Claim skills or link evidence artifacts to populate competency scores."
+              />
+            </Panel>
           </div>
 
           <ModuleStatusList items={overview?.module_statuses ?? []} />
@@ -186,271 +288,32 @@ export function StudentDashboard({
       ) : null}
 
       {activeTab === "profile" ? (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Panel
-            title="Academic & Institutional Identity"
-            subtitle="Enrollment, department, and CGPA are institution-verified read-only fields."
-          >
-            {profile ? (
-              <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                <div>
-                  <dt className="text-xs text-[#7a8296]">Enrollment Number</dt>
-                  <dd className="mt-0.5 font-mono text-[#eef0f5]">{profile.enrollment_number}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-[#7a8296]">Department</dt>
-                  <dd className="mt-0.5 text-[#eef0f5]">{profile.department}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-[#7a8296]">Graduation Year</dt>
-                  <dd className="mt-0.5 font-mono text-[#eef0f5]">{profile.graduation_year}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-[#7a8296]">Verified CGPA</dt>
-                  <dd className="mt-0.5 font-mono text-[#fb923c]">{profile.cgpa}</dd>
-                </div>
-              </dl>
-            ) : (
-              <p className="text-sm text-[#7a8296]">No student dossier record initialized for this tenant.</p>
-            )}
-            <div className="mt-5 border-t border-[rgba(238,240,245,0.08)] pt-4">
-              <p className="text-xs font-medium text-[#eef0f5]">Education History</p>
-              {education.length ? (
-                <div className="mt-2 space-y-2">
-                  {education.map((ed) => (
-                    <div
-                      key={ed.id}
-                      className="flex items-center justify-between gap-2 rounded border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] px-3 py-2 text-xs"
-                    >
-                      <div>
-                        <p className="font-medium text-[#eef0f5]">{ed.degree}</p>
-                        <p className="text-[#7a8296]">
-                          {ed.institution_name} · {ed.start_year}–{ed.end_year ?? "Present"}
-                        </p>
-                      </div>
-                      <StatusBadge tone={ed.is_verified_by_institution ? "success" : "neutral"}>
-                        {ed.is_verified_by_institution ? "Verified" : "Self-Reported"}
-                      </StatusBadge>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-1 text-xs text-[#7a8296]">
-                  No supplementary education records submitted yet.
-                </p>
-              )}
-            </div>
-          </Panel>
-
-          <Panel
-            title="Portfolio & Recruiter Visibility Consent"
-            subtitle="Control whether consented recruiters in this institution may inspect your verified dossier."
-          >
-            {profile ? (
-              <div className="space-y-3">
-                <input
-                  value={github}
-                  onChange={(e) => setGithub(e.target.value)}
-                  placeholder="GitHub username"
-                  className="h-9 w-full rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
-                />
-                <input
-                  value={portfolio}
-                  onChange={(e) => setPortfolio(e.target.value)}
-                  placeholder="Portfolio URL"
-                  className="h-9 w-full rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
-                />
-                <textarea
-                  rows={3}
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                  placeholder="Engineering bio"
-                  className="w-full rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] p-3 text-sm"
-                />
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const updated = await tenantService.updateMyStudentProfile(instId, {
-                          github_username: github,
-                          portfolio_url: portfolio,
-                          bio,
-                        });
-                        setProfile(updated);
-                        notify("Updated student portfolio links.");
-                      } catch (err) {
-                        fail(err);
-                      }
-                    }}
-                    className="h-9 rounded-lg bg-[#f97316] px-4 text-sm font-medium text-[#0b0d14]"
-                  >
-                    Save Portfolio
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const updated = await tenantService.updateMyStudentProfile(instId, {
-                          is_recruiter_visible: !profile.is_recruiter_visible,
-                        });
-                        setProfile(updated);
-                        notify(
-                          updated.is_recruiter_visible
-                            ? "Recruiter consent enabled."
-                            : "Dossier set to private.",
-                        );
-                      } catch (err) {
-                        fail(err);
-                      }
-                    }}
-                    className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#1a1e28] px-4 text-sm text-[#eef0f5]"
-                  >
-                    Consent: {profile.is_recruiter_visible ? "Visible to Recruiters" : "Private"} (Toggle)
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </Panel>
-        </div>
+        <StudentOnboardingAndProfilePanel
+          instId={instId}
+          profile={profile}
+          education={education}
+          onProfileUpdated={setProfile}
+          onRefresh={refresh}
+          onNotify={notify}
+          onFail={fail}
+        />
       ) : null}
 
       {activeTab === "evidence" ? (
-        <div className="space-y-6">
-          <Panel
-            title="Submit Evidence Artifact"
-            subtitle="Each submission computes a SHA-256 fingerprint and links claimed skills for officer review."
-          >
-            <form
-              className="grid gap-3 sm:grid-cols-2"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                try {
-                  await tenantService.submitEvidence(instId, {
-                    kind: evKind,
-                    title: evTitle,
-                    source_url: evUrl,
-                    summary: evSummary,
-                    claimed_skills: evSkills.split(",").map((s) => s.trim()).filter(Boolean),
-                  });
-                  setEvTitle("");
-                  setEvUrl("");
-                  setEvSummary("");
-                  await refresh();
-                  notify("Submitted evidence artifact.");
-                } catch (err) {
-                  fail(err);
-                }
-              }}
-            >
-              <select
-                value={evKind}
-                onChange={(e) => setEvKind(e.target.value as EvidenceArtifact["kind"])}
-                className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
-              >
-                <option value="repository">Code Repository</option>
-                <option value="project">Academic / Capstone Project</option>
-                <option value="certificate">Verified Certificate</option>
-                <option value="internship">Internship Record</option>
-              </select>
-              <input
-                required
-                value={evTitle}
-                onChange={(e) => setEvTitle(e.target.value)}
-                placeholder="Artifact title"
-                className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
-              />
-              <input
-                value={evUrl}
-                onChange={(e) => setEvUrl(e.target.value)}
-                placeholder="https://github.com/..."
-                className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
-              />
-              <input
-                value={evSkills}
-                onChange={(e) => setEvSkills(e.target.value)}
-                placeholder="Claimed skills (comma-separated)"
-                className="h-9 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
-              />
-              <textarea
-                required
-                rows={2}
-                value={evSummary}
-                onChange={(e) => setEvSummary(e.target.value)}
-                placeholder="Technical implementation summary and verification notes"
-                className="sm:col-span-2 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] p-3 text-sm"
-              />
-              <button
-                type="submit"
-                className="h-9 w-fit rounded-lg bg-[#f97316] px-4 text-sm font-medium text-[#0b0d14]"
-              >
-                Submit Evidence
-              </button>
-            </form>
-          </Panel>
-
-          <Panel title="My Evidence Vault">
-            <div className="space-y-3">
-              {evidence.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-medium text-[#eef0f5]">{ev.title}</p>
-                      <p className="font-mono text-xs text-[#7a8296]">
-                        {ev.kind} · sha256:{ev.sha256_fingerprint.slice(0, 14)}...
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge
-                        tone={
-                          ev.verification_status === "verified"
-                            ? "success"
-                            : ev.verification_status === "flagged"
-                              ? "danger"
-                              : "accent"
-                        }
-                      >
-                        {ev.verification_status}
-                      </StatusBadge>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await tenantService.analyzeEvidence(instId, ev.id);
-                            await refresh();
-                            notify("Advisory AI analysis completed.");
-                          } catch (err) {
-                            fail(err);
-                          }
-                        }}
-                        className="h-7 rounded border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-2.5 text-xs text-[#eef0f5]"
-                      >
-                        Run Advisory Scan
-                      </button>
-                    </div>
-                  </div>
-                  <p className="mt-2 text-xs text-[#a3a9b8]">{ev.summary}</p>
-                  {ev.rejection_reason ? (
-                    <p className="mt-2 rounded bg-[rgba(229,72,77,0.12)] px-2.5 py-1.5 text-xs text-[#fca5a5]">
-                      Officer Note / Rejection Reason: {ev.rejection_reason}
-                    </p>
-                  ) : null}
-                </div>
-              ))}
-              {!evidence.length ? (
-                <p className="text-sm text-[#7a8296]">No evidence artifacts submitted yet.</p>
-              ) : null}
-            </div>
-          </Panel>
-        </div>
+        <EvidenceVaultWorkspace
+          instId={instId}
+          onParentRefresh={refresh}
+          onNotify={notify}
+          onFail={fail}
+        />
       ) : null}
 
       {activeTab === "competencies" ? (
         <div className="space-y-6">
-          <Panel title="Declare Skill Claim">
+          <Panel
+            title="Declare Skill Claim"
+            subtitle="Record an engineering skill and substantiate it with linked Evidence Vault artifacts."
+          >
             <form
               className="flex flex-wrap gap-3"
               onSubmit={async (e) => {
@@ -469,59 +332,67 @@ export function StudentDashboard({
                 }
               }}
             >
-              <input
+              <Input
                 required
                 value={skillName}
                 onChange={(e) => setSkillName(e.target.value)}
                 placeholder="Skill (e.g. FastAPI)"
-                className="h-9 flex-1 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
+                className="flex-1 min-w-[200px]"
               />
-              <input
+              <Input
                 value={skillCat}
                 onChange={(e) => setSkillCat(e.target.value)}
                 placeholder="Category"
-                className="h-9 w-40 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
+                className="w-44"
               />
-              <button
-                type="submit"
-                className="h-9 rounded-lg bg-[#f97316] px-4 text-sm font-medium text-[#0b0d14]"
-              >
+              <Button type="submit" variant="primary">
                 Add Skill
-              </button>
+              </Button>
             </form>
           </Panel>
 
           <Panel title="Skill Competency Matrix">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {competencies.map((c) => (
-                <div
-                  key={c.id}
-                  className="rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-[#eef0f5]">{c.skill_name}</span>
-                    <StatusBadge
-                      tone={
-                        c.verification_state === "verified"
-                          ? "success"
-                          : c.verification_state === "ai_inferred"
-                            ? "accent"
-                            : "neutral"
-                      }
-                    >
-                      {c.verification_state}
-                    </StatusBadge>
+            {competencies.length ? (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {competencies.map((c) => (
+                  <div
+                    key={c.id}
+                    className="rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-base font-bold text-[#151313]">{c.skill_name}</span>
+                      <StatusBadge
+                        tone={
+                          c.verification_state === "verified"
+                            ? "success"
+                            : c.verification_state === "ai_inferred"
+                              ? "info"
+                              : "neutral"
+                        }
+                      >
+                        {c.verification_state}
+                      </StatusBadge>
+                    </div>
+                    <StatProgressBar
+                      value={c.confidence_score}
+                      tone={c.verification_state === "verified" ? "green" : "lavender"}
+                    />
+                    <p className="font-mono text-xs text-[#4a4746]">
+                      Claimed: {c.claimed_level} · AI: {c.ai_inferred_level || "n/a"} · Verified:{" "}
+                      {c.verified_level || "pending"}
+                    </p>
+                    <p className="tt-tabular font-mono text-xs text-[#6e6a68]">
+                      Confidence: {c.confidence_score}% · {c.evidence_count} artifact(s)
+                    </p>
                   </div>
-                  <p className="mt-2 font-mono text-xs text-[#a3a9b8]">
-                    Claimed: {c.claimed_level} · AI: {c.ai_inferred_level || "n/a"} · Verified:{" "}
-                    {c.verified_level || "pending"}
-                  </p>
-                  <p className="mt-1 font-mono text-xs text-[#7a8296]">
-                    Confidence: {c.confidence_score}% · {c.evidence_count} artifact(s)
-                  </p>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="No competencies declared yet"
+                description="Declare a technical skill above or tag claimed skills on your Evidence Vault submissions."
+              />
+            )}
           </Panel>
         </div>
       ) : null}
@@ -532,14 +403,14 @@ export function StudentDashboard({
           subtitle="Evaluates current competencies against target engineering requirements."
         >
           <div className="flex flex-wrap gap-3">
-            <input
+            <Input
               value={targetRole}
               onChange={(e) => setTargetRole(e.target.value)}
               placeholder="Target role (e.g. Backend Engineer)"
-              className="h-9 flex-1 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#0b0d14] px-3 text-sm"
+              className="flex-1 min-w-[220px]"
             />
-            <button
-              type="button"
+            <Button
+              variant="primary"
               onClick={async () => {
                 try {
                   const res = await tenantService.runSkillGap(instId, {
@@ -550,55 +421,65 @@ export function StudentDashboard({
                   fail(err);
                 }
               }}
-              className="h-9 rounded-lg bg-[#f97316] px-4 text-sm font-medium text-[#0b0d14]"
             >
               Analyze Gaps
-            </button>
+            </Button>
           </div>
 
           {skillGap ? (
-            <div className="mt-5 space-y-4 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium text-[#eef0f5]">{skillGap.target_role}</p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge tone="neutral">
-                    {skillGap.inference_mode ?? "deterministic_dev_adapter"}
-                  </StatusBadge>
-                  <StatusBadge tone="accent">Readiness: {skillGap.readiness_score}%</StatusBadge>
+            <div className="mt-6 space-y-5 rounded-2xl border-2 border-[#151313] bg-[#f7f7f5] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <ReadinessGauge
+                  score={skillGap.readiness_score}
+                  label={skillGap.target_role}
+                  sublabel={`Mode: ${skillGap.inference_mode ?? "deterministic_dev_adapter"}`}
+                />
+                <Badge tone="accent">Readiness: {skillGap.readiness_score}%</Badge>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-[#8dd9b0] bg-[#dcf7e8] p-3.5 text-xs">
+                  <p className="font-semibold text-[#146c43]">Matched Verified Skills</p>
+                  <p className="mt-1 font-medium text-[#151313]">
+                    {skillGap.matched_skills.join(", ") || "None"}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#ffb19e] bg-[#ffe8e2] p-3.5 text-xs">
+                  <p className="font-semibold text-[#a6290e]">Missing Verification</p>
+                  <p className="mt-1 font-medium text-[#151313]">
+                    {skillGap.missing_skills.join(", ") || "None"}
+                  </p>
                 </div>
               </div>
-              <p className="text-xs text-[#4ade80]">
-                Matched Verified Skills: {skillGap.matched_skills.join(", ") || "None"}
-              </p>
-              <p className="text-xs text-[#fb923c]">
-                Missing Verification: {skillGap.missing_skills.join(", ") || "None"}
-              </p>
+
               {skillGap.gap_details?.length ? (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   {skillGap.gap_details.map((g) => (
                     <div
                       key={g.skill}
-                      className="rounded border border-[rgba(238,240,245,0.08)] bg-[#11141c] p-3 text-xs space-y-1"
+                      className="space-y-1.5 rounded-xl border border-[#e2dfd7] bg-white p-4 text-xs"
                     >
-                      <p className="font-medium text-[#eef0f5]">
-                        {g.skill} ({g.priority})
-                      </p>
-                      <p className="text-[#fca5a5]">What is missing: {g.what_is_missing}</p>
-                      <p className="text-[#a3a9b8]">Why it matters: {g.why_it_matters}</p>
-                      <p className="text-[#eef0f5]">What to do: {g.what_to_do}</p>
-                      <p className="text-[#4ade80]">Proving evidence: {g.demonstrating_evidence}</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-bold text-[#151313]">{g.skill}</p>
+                        <Badge tone="yellow">{g.priority}</Badge>
+                      </div>
+                      <p className="text-[#a61d14]">What is missing: {g.what_is_missing}</p>
+                      <p className="text-[#4a4746]">Why it matters: {g.why_it_matters}</p>
+                      <p className="font-medium text-[#151313]">What to do: {g.what_to_do}</p>
+                      <p className="text-[#146c43]">Proving evidence: {g.demonstrating_evidence}</p>
                     </div>
                   ))}
                 </div>
               ) : null}
+
               <div className="space-y-2">
                 {skillGap.learning_path.map((step) => (
                   <div
                     key={step.skill}
-                    className="rounded border border-[rgba(238,240,245,0.06)] bg-[#11141c] p-3 text-xs"
+                    className="rounded-xl border border-[#be94f5] bg-[#f2eafe] px-4 py-3 text-xs"
                   >
-                    <span className="font-medium text-[#eef0f5]">{step.skill}: </span>
-                    <span className="text-[#a3a9b8]">{step.milestone}</span>
+                    <span className="font-bold text-[#151313]">{step.skill}: </span>
+                    <span className="text-[#4a4746]">{step.milestone}</span>
                   </div>
                 ))}
               </div>
@@ -609,34 +490,37 @@ export function StudentDashboard({
 
       {activeTab === "assessments" ? (
         <div className="space-y-6">
-          <Panel title="Available Practical Assessments">
+          <Panel
+            title="Available Practical Assessments"
+            subtitle="Complete hands-on evaluation prompts to strengthen verified skills."
+          >
             <div className="space-y-4">
               {assessments.map((a) => (
                 <div
                   key={a.id}
-                  className="rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4"
+                  className="rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4 sm:p-5"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium text-[#eef0f5]">{a.title}</p>
-                    <StatusBadge tone="accent">{a.target_skill}</StatusBadge>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-base font-semibold text-[#151313]">{a.title}</p>
+                    <StatusBadge tone="lavender">{a.target_skill}</StatusBadge>
                   </div>
-                  <p className="mt-2 text-xs text-[#a3a9b8]">{a.prompt_spec}</p>
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                    <input
+                  <p className="mt-2 text-sm text-[#4a4746]">{a.prompt_spec}</p>
+                  <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                    <Input
                       value={subUrl}
                       onChange={(e) => setSubUrl(e.target.value)}
                       placeholder="Solution repository URL"
-                      className="h-8 rounded border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-2.5 text-xs"
                     />
-                    <input
+                    <Input
                       value={subNotes}
                       onChange={(e) => setSubNotes(e.target.value)}
                       placeholder="Implementation notes"
-                      className="h-8 rounded border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-2.5 text-xs"
                     />
                   </div>
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="mt-3"
                     onClick={async () => {
                       try {
                         await tenantService.submitAttempt(instId, {
@@ -652,30 +536,44 @@ export function StudentDashboard({
                         fail(err);
                       }
                     }}
-                    className="mt-3 h-8 rounded bg-[#f97316] px-3 text-xs font-medium text-[#0b0d14]"
                   >
                     Submit Solution
-                  </button>
+                  </Button>
                 </div>
               ))}
+              {!assessments.length ? (
+                <EmptyState
+                  title="No active assessments published"
+                  description="Your T&P Officer has not assigned practical assessments to this institution yet."
+                />
+              ) : null}
             </div>
           </Panel>
 
           <Panel title="My Assessment Attempts">
-            <div className="space-y-2">
-              {attempts.map((att) => (
-                <div
-                  key={att.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] px-4 py-3 text-xs"
-                >
-                  <span className="font-medium text-[#eef0f5]">{att.assessment_title}</span>
-                  <span className="font-mono text-[#a3a9b8]">Score: {att.score}/100</span>
-                  <StatusBadge tone={att.status === "passed" ? "success" : "neutral"}>
-                    {att.status}
-                  </StatusBadge>
-                </div>
-              ))}
-            </div>
+            {attempts.length ? (
+              <div className="space-y-2.5">
+                {attempts.map((att) => (
+                  <div
+                    key={att.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e2dfd7] bg-[#f7f7f5] px-4 py-3 text-xs"
+                  >
+                    <span className="font-semibold text-[#151313]">{att.assessment_title}</span>
+                    <span className="tt-tabular font-mono text-[#4a4746]">
+                      Score: {att.score}/100
+                    </span>
+                    <StatusBadge tone={att.status === "passed" ? "success" : "neutral"}>
+                      {att.status}
+                    </StatusBadge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="No attempts recorded yet"
+                description="Submit a solution to an open assessment above to track evaluator scores."
+              />
+            )}
           </Panel>
         </div>
       ) : null}
@@ -683,75 +581,99 @@ export function StudentDashboard({
       {activeTab === "opportunities" ? (
         <div className="space-y-6">
           <Panel title="Open Placement Drives">
-            <div className="grid gap-4 md:grid-cols-2">
-              {drives.map((d) => (
-                <div
-                  key={d.id}
-                  className="rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-medium text-[#eef0f5]">
-                        {d.company_name} — {d.role_title}
-                      </p>
-                      <p className="font-mono text-xs text-[#7a8296]">
-                        Min CGPA {d.min_cgpa} · {d.package_lpa}
-                      </p>
+            {drives.length ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                {drives.map((d) => (
+                  <div
+                    key={d.id}
+                    className="rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="flex items-center gap-2 text-base font-bold text-[#151313]">
+                          <Briefcase className="h-4 w-4 text-[#ff5734]" />
+                          {d.company_name} — {d.role_title}
+                        </p>
+                        <p className="tt-tabular mt-1 font-mono text-xs text-[#6e6a68]">
+                          Min CGPA {d.min_cgpa} · {d.package_lpa} · {d.location}
+                        </p>
+                      </div>
+                      <StatusBadge tone={d.status === "open" ? "success" : "neutral"}>
+                        {d.status}
+                      </StatusBadge>
                     </div>
-                    <StatusBadge tone={d.status === "open" ? "success" : "neutral"}>
-                      {d.status}
-                    </StatusBadge>
+                    <p className="mt-3 text-xs font-medium text-[#4a4746]">
+                      Required Skills: {d.required_skills.join(", ")}
+                    </p>
+                    {d.status === "open" ? (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        className="mt-4"
+                        onClick={async () => {
+                          try {
+                            await tenantService.applyToDrive(instId, d.id);
+                            await refresh();
+                            notify(`Applied to ${d.company_name}.`);
+                          } catch (err) {
+                            fail(err);
+                          }
+                        }}
+                      >
+                        Apply to Drive
+                      </Button>
+                    ) : null}
                   </div>
-                  <p className="mt-2 text-xs text-[#a3a9b8]">
-                    Skills: {d.required_skills.join(", ")}
-                  </p>
-                  {d.status === "open" ? (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await tenantService.applyToDrive(instId, d.id);
-                          await refresh();
-                          notify(`Applied to ${d.company_name}.`);
-                        } catch (err) {
-                          fail(err);
-                        }
-                      }}
-                      className="mt-3 h-8 rounded bg-[#f97316] px-3 text-xs font-medium text-[#0b0d14]"
-                    >
-                      Apply to Drive
-                    </button>
-                  ) : null}
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="No placement drives listed"
+                description="Campus placement opportunities published by recruiters or T&P officers will appear here."
+              />
+            )}
           </Panel>
 
           <Panel title="My Placement Tracker">
-            <div className="space-y-2">
-              {applications.map((app) => (
-                <div
-                  key={app.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] px-4 py-3 text-xs"
-                >
-                  <span className="font-medium text-[#eef0f5]">{app.drive_title}</span>
-                  <span className="font-mono text-[#a3a9b8]">
-                    Advisory: {app.ai_advisory_score}%
-                  </span>
-                  <StatusBadge
-                    tone={
-                      app.human_decision === "approved"
-                        ? "success"
-                        : app.human_decision === "rejected"
-                          ? "danger"
-                          : "accent"
-                    }
+            {applications.length ? (
+              <div className="space-y-3">
+                {applications.map((app) => (
+                  <div
+                    key={app.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e2dfd7] bg-[#f7f7f5] px-4 py-3 text-xs"
                   >
-                    {app.human_decision}
-                  </StatusBadge>
-                </div>
-              ))}
-            </div>
+                    <div>
+                      <p className="text-sm font-semibold text-[#151313]">{app.drive_title}</p>
+                      {app.decision_reason ? (
+                        <p className="mt-0.5 text-[#4a4746]">{app.decision_reason}</p>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="lavender">Advisory: {app.ai_advisory_score}%</Badge>
+                      <StatusBadge
+                        tone={
+                          app.human_decision === "approved"
+                            ? "success"
+                            : app.human_decision === "rejected"
+                              ? "danger"
+                              : "warning"
+                        }
+                      >
+                        {app.human_decision === "approved" ? (
+                          <CheckCircle2 className="h-3 w-3" />
+                        ) : null}
+                        {app.human_decision}
+                      </StatusBadge>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="No placement applications yet"
+                description="Apply to an open campus placement drive above to track advisory match scores and T&P decisions."
+              />
+            )}
           </Panel>
         </div>
       ) : null}

@@ -67,24 +67,101 @@ export interface UserProfile {
   memberships: MembershipSummary[];
 }
 
+export type StudentStatus = "active" | "placed" | "graduated" | "inactive";
+
+export interface PaginatedResponse<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
+export interface Department {
+  id: string;
+  institution: string;
+  code: string;
+  name: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface StudentProfile {
   id: string;
   institution: string;
   user: string;
   user_email: string;
   full_name: string;
+  department_ref: string | null;
+  department_code: string;
   enrollment_number: string;
   department: string;
   graduation_year: number;
   cgpa: string;
+  status: StudentStatus;
   github_username: string;
   portfolio_url: string;
   bio: string;
+  career_interests: string[];
+  soft_skills: string[];
   is_recruiter_visible: boolean;
+  onboarded_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudentAnalytics {
+  institution_id: string;
+  total_students: number;
+  active_students: number;
+  consented_students: number;
+  average_cgpa: string;
+  status_breakdown: Record<string, number>;
+  department_breakdown: Array<{
+    department: string;
+    department_id: string | null;
+    total: number;
+    active: number;
+    consented: number;
+  }>;
+  graduation_year_breakdown: Array<{
+    graduation_year: number;
+    total: number;
+  }>;
+  evidence_status_breakdown: Record<string, number>;
+}
+
+export interface StudentImportBatch {
+  id: string;
+  institution: string;
+  uploaded_by: string | null;
+  uploaded_by_email: string;
+  filename: string;
+  total_rows: number;
+  created_count: number;
+  updated_count: number;
+  error_count: number;
+  errors_summary: Array<{ row: number; error: string }>;
+  status: "previewed" | "completed" | "partial" | "failed";
+  created_at: string;
+}
+
+export interface StudentImportResponse {
+  batch: StudentImportBatch;
+  dry_run: boolean;
+  rows_preview: Array<{
+    row: number;
+    email: string;
+    enrollment_number: string;
+    department: string;
+    action: string;
+  }>;
 }
 
 export interface EducationRecord {
   id: string;
+  institution?: string;
+  student?: string;
   student_name: string;
   enrollment_number: string;
   degree: string;
@@ -94,10 +171,14 @@ export interface EducationRecord {
   end_year: number | null;
   grade: string;
   is_verified_by_institution: boolean;
+  created_at?: string;
 }
 
 export interface EvidenceArtifact {
   id: string;
+  institution?: string;
+  user?: string;
+  student?: string;
   kind:
     | "repository"
     | "project"
@@ -110,14 +191,26 @@ export interface EvidenceArtifact {
   source_url: string;
   summary: string;
   claimed_skills: string[];
+  tags: string[];
+  academic_term: string;
+  course_or_project_code: string;
+  team_role: string;
   original_filename?: string;
+  content_type?: string;
+  file_size_bytes?: number;
+  file_sha256?: string;
   sha256_fingerprint: string;
+  has_attachment: boolean;
+  version: number;
   verification_status: "submitted" | "analyzed" | "verified" | "flagged" | "rejected";
   ai_confidence_score?: number;
   missing_metadata?: string[];
   rejection_reason?: string;
   student_name: string;
   enrollment_number: string;
+  is_archived: boolean;
+  archived_at: string | null;
+  resubmitted_at: string | null;
   ai_analysis_notes: {
     detected_signals?: string[];
     suggested_confidence?: number;
@@ -126,6 +219,31 @@ export interface EvidenceArtifact {
     officer_review_notes?: string;
     requires_human_approval?: boolean;
   };
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface EvidenceRevision {
+  id: string;
+  institution: string;
+  evidence: string;
+  version_number: number;
+  kind: EvidenceArtifact["kind"];
+  title: string;
+  source_url: string;
+  summary: string;
+  claimed_skills: string[];
+  tags: string[];
+  original_filename: string;
+  content_type: string;
+  file_size_bytes: number;
+  file_sha256: string;
+  sha256_fingerprint: string;
+  verification_status: EvidenceArtifact["verification_status"];
+  rejection_reason: string;
+  submitted_by: string | null;
+  submitted_by_email: string;
+  has_attachment: boolean;
   created_at: string;
 }
 

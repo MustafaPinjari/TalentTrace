@@ -1,7 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import {
+  Building2,
+  KeyRound,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
 
+import { HorizontalBarChart, type ChartDatum } from "@/components/charts/BrandCharts";
 import type { DashboardRenderContext } from "@/components/layout/DashboardShell";
 import {
   ModuleStatusList,
@@ -10,17 +19,28 @@ import {
   StatusBadge,
   UnimplementedCapabilityNotice,
 } from "@/components/shared/DashboardWidgets";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  DashboardLoadingSkeleton,
+  EmptyState,
+  InlineAlert,
+  Select,
+} from "@/components/ui/Primitives";
 import { ROLE_LABELS } from "@/config/navigation";
 import { ApiClientError } from "@/lib/api-client";
 import { tenantService } from "@/services/talenttrace";
 import type {
   AuditLedgerResponse,
   DashboardOverviewResponse,
+  Department,
   DriveApplication,
   InstitutionMembershipRecord,
   MembershipRole,
   PlacementDrive,
   RbacMatrixResponse,
+  StudentAnalytics,
 } from "@/types/domain";
 
 export function AdminDashboard({
@@ -39,28 +59,35 @@ export function AdminDashboard({
   const [drives, setDrives] = useState<PlacementDrive[]>([]);
   const [applications, setApplications] = useState<DriveApplication[]>([]);
   const [auditLedger, setAuditLedger] = useState<AuditLedgerResponse | null>(null);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [studentAnalytics, setStudentAnalytics] = useState<StudentAnalytics | null>(null);
+  const [confirmToggleMem, setConfirmToggleMem] =
+    useState<InstitutionMembershipRecord | null>(null);
+  const [togglingMem, setTogglingMem] = useState(false);
 
-  const notify = (msg: string) => {
+  const notify = useCallback((msg: string) => {
     setNotice(msg);
     setError(null);
     setTimeout(() => setNotice(null), 4000);
-  };
+  }, []);
 
-  const fail = (err: unknown) => {
+  const fail = useCallback((err: unknown) => {
     setError(err instanceof ApiClientError ? err.message : "Operation failed.");
-  };
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [dash, mems, rbacRes, drvs, apps, auditRes] = await Promise.all([
+      const [dash, mems, rbacRes, drvs, apps, auditRes, depts, studStats] = await Promise.all([
         tenantService.getDashboard(instId),
         tenantService.listMemberships(instId),
         tenantService.getRbacMatrix(instId),
         tenantService.listDrives(instId),
         tenantService.listApplications(instId),
         tenantService.getAuditLedger(instId),
+        tenantService.listDepartments(instId).catch(() => []),
+        tenantService.getStudentAnalytics(instId).catch(() => null),
       ]);
       setOverview(dash);
       setMemberships(mems);
@@ -68,6 +95,8 @@ export function AdminDashboard({
       setDrives(drvs);
       setApplications(apps);
       setAuditLedger(auditRes);
+      setDepartments(depts);
+      setStudentAnalytics(studStats);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load admin governance.");
     } finally {
@@ -89,36 +118,44 @@ export function AdminDashboard({
 
   const metrics = overview?.metrics ?? {};
 
+  const roleCountsChart: ChartDatum[] = memberships.length
+    ? (["student", "tp_officer", "recruiter", "university_admin"] as MembershipRole[]).map(
+        (role) => ({
+          label: ROLE_LABELS[role],
+          value: memberships.filter((m) => m.role === role && m.is_active).length,
+          color:
+            role === "university_admin"
+              ? "ink"
+              : role === "tp_officer"
+                ? "yellow"
+                : role === "recruiter"
+                  ? "coral"
+                  : "lavender",
+        }),
+      )
+    : [];
+
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(238,240,245,0.08)] pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#e2dfd7] pb-5">
         <div>
-          <p className="font-mono text-xs text-[#fb923c]">UNIVERSITY GOVERNANCE &amp; RBAC</p>
-          <h1 className="mt-1 text-xl font-semibold text-[#eef0f5]">
+          <Badge tone="neutral">UNIVERSITY GOVERNANCE &amp; RBAC</Badge>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#151313] sm:text-3xl">
             {membership.institution_name}
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          className="h-8 rounded-lg border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-3 text-xs text-[#eef0f5] hover:bg-[#1a1e28]"
-        >
+        <Button variant="secondary" size="sm" onClick={() => void refresh()}>
+          <RefreshCw className="h-3.5 w-3.5" />
           Refresh Governance
-        </button>
+        </Button>
       </header>
 
-      {error ? (
-        <div className="rounded-lg border border-[rgba(248,113,113,0.3)] bg-[rgba(229,72,77,0.1)] px-4 py-2.5 text-sm text-[#fca5a5]">
-          {error}
-        </div>
-      ) : null}
+      {error ? <InlineAlert tone="error" message={error} onDismiss={() => setError(null)} /> : null}
       {notice ? (
-        <div className="rounded-lg border border-[rgba(34,197,94,0.3)] bg-[rgba(34,197,94,0.1)] px-4 py-2.5 text-sm text-[#4ade80]">
-          {notice}
-        </div>
+        <InlineAlert tone="success" message={notice} onDismiss={() => setNotice(null)} />
       ) : null}
 
-      {loading ? <p className="text-sm text-[#7a8296]">Loading governance data...</p> : null}
+      {loading ? <DashboardLoadingSkeleton /> : null}
 
       {activeTab === "overview" && !loading ? (
         <div className="space-y-6">
@@ -127,54 +164,102 @@ export function AdminDashboard({
               label="Active Memberships"
               value={String(metrics.memberships_active ?? memberships.length)}
               hint={`${metrics.students_count ?? 0} students · ${metrics.tp_officers_count ?? 0} TPOs`}
+              icon={<Users className="h-4 w-4 text-[#ff5734]" />}
             />
             <StatCard
               label="Verified Evidence"
               value={String(metrics.evidence_verified ?? 0)}
-              accent
+              tone="yellow"
             />
             <StatCard
               label="Human-Approved Outcomes"
               value={`${metrics.applications_approved ?? 0} / ${metrics.applications_total ?? 0}`}
+              tone="lavender"
             />
             <StatCard
               label="Audit Hash Chain"
               value={auditLedger?.chain_valid ? "Intact" : "Tamper Alert"}
               hint={`${auditLedger?.event_count ?? 0} append-only events`}
+              icon={
+                auditLedger?.chain_valid ? (
+                  <ShieldCheck className="h-4 w-4 text-[#146c43]" />
+                ) : (
+                  <ShieldAlert className="h-4 w-4 text-[#a61d14]" />
+                )
+              }
             />
           </div>
+
+          <Panel
+            title="Active Role Distribution"
+            subtitle="Verified active memberships across all four authoritative institutional roles."
+          >
+            <HorizontalBarChart data={roleCountsChart} />
+          </Panel>
+
           <ModuleStatusList items={overview?.module_statuses ?? []} />
         </div>
       ) : null}
 
       {activeTab === "institution" ? (
-        <Panel
-          title="Institution Profile"
-          subtitle="Verified tenant record controlling multi-institution data isolation."
-        >
-          {overview ? (
-            <dl className="grid gap-4 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-xs text-[#7a8296]">Name</dt>
-                <dd className="mt-0.5 text-[#eef0f5]">{overview.institution.name}</dd>
+        <div className="space-y-6">
+          <Panel
+            title="Institution Profile"
+            subtitle="Verified tenant record controlling multi-institution data isolation."
+            action={<Building2 className="h-4 w-4 text-[#5a3494]" />}
+          >
+            {overview ? (
+              <dl className="grid gap-4 rounded-xl border border-[#e2dfd7] bg-[#f7f7f5] p-4 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs text-[#6e6a68]">Name</dt>
+                  <dd className="mt-1 font-semibold text-[#151313]">
+                    {overview.institution.name}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[#6e6a68]">Code</dt>
+                  <dd className="mt-1 font-mono font-bold text-[#ff5734]">
+                    {overview.institution.code}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[#6e6a68]">Slug</dt>
+                  <dd className="mt-1 font-mono text-[#151313]">{overview.institution.slug}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-[#6e6a68]">Primary Domain</dt>
+                  <dd className="mt-1 font-mono text-[#151313]">
+                    {overview.institution.domain || "Not configured"}
+                  </dd>
+                </div>
+              </dl>
+            ) : null}
+          </Panel>
+
+          <Panel
+            title="Departments & Cohort Standing (Read-Only Oversight)"
+            subtitle="Operational department administration and academic updates remain isolated to T&P Officers."
+          >
+            <div className="flex flex-wrap gap-2">
+              {departments.map((d) => (
+                <StatusBadge key={d.id} tone={d.is_active ? "success" : "neutral"}>
+                  {d.code} — {d.name}
+                </StatusBadge>
+              ))}
+              {!departments.length ? (
+                <p className="text-xs text-[#6e6a68]">No departments registered yet.</p>
+              ) : null}
+            </div>
+            {studentAnalytics ? (
+              <div className="mt-4 grid gap-3 sm:grid-cols-4">
+                <StatCard label="Students" value={studentAnalytics.total_students} />
+                <StatCard label="Active" value={studentAnalytics.active_students} />
+                <StatCard label="Consented" value={studentAnalytics.consented_students} tone="yellow" />
+                <StatCard label="Mean CGPA" value={studentAnalytics.average_cgpa} tone="lavender" />
               </div>
-              <div>
-                <dt className="text-xs text-[#7a8296]">Code</dt>
-                <dd className="mt-0.5 font-mono text-[#fb923c]">{overview.institution.code}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-[#7a8296]">Slug</dt>
-                <dd className="mt-0.5 font-mono text-[#eef0f5]">{overview.institution.slug}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-[#7a8296]">Primary Domain</dt>
-                <dd className="mt-0.5 font-mono text-[#eef0f5]">
-                  {overview.institution.domain || "Not configured"}
-                </dd>
-              </div>
-            </dl>
-          ) : null}
-        </Panel>
+            ) : null}
+          </Panel>
+        </div>
       ) : null}
 
       {activeTab === "memberships" ? (
@@ -186,18 +271,18 @@ export function AdminDashboard({
             {memberships.map((m) => (
               <div
                 key={m.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4"
               >
                 <div>
-                  <p className="text-sm font-medium text-[#eef0f5]">
+                  <p className="text-sm font-bold text-[#151313]">
                     {m.user_full_name || m.user_email}
                   </p>
-                  <p className="font-mono text-xs text-[#7a8296]">
+                  <p className="font-mono text-xs text-[#6e6a68]">
                     {m.user_email} · {m.status}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Select
                     aria-label={`Role for ${m.user_email}`}
                     value={m.role}
                     onChange={async (e) => {
@@ -211,30 +296,20 @@ export function AdminDashboard({
                         fail(err);
                       }
                     }}
-                    className="h-8 rounded border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-2 text-xs text-[#eef0f5]"
+                    className="h-9 w-44 text-xs"
                   >
                     <option value="student">Student</option>
                     <option value="tp_officer">T&amp;P Officer</option>
                     <option value="recruiter">Recruiter</option>
                     <option value="university_admin">University Admin</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await tenantService.updateMembership(instId, m.id, {
-                          is_active: !m.is_active,
-                        });
-                        await refresh();
-                        notify("Updated membership activation state.");
-                      } catch (err) {
-                        fail(err);
-                      }
-                    }}
-                    className="h-8 rounded border border-[rgba(238,240,245,0.12)] bg-[#11141c] px-3 text-xs text-[#eef0f5]"
+                  </Select>
+                  <Button
+                    size="sm"
+                    variant={m.is_active ? "danger" : "primary"}
+                    onClick={() => setConfirmToggleMem(m)}
                   >
                     {m.is_active ? "Active (Revoke)" : "Inactive (Activate)"}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
@@ -246,31 +321,36 @@ export function AdminDashboard({
         <Panel
           title="Centralized RBAC Permission Matrix"
           subtitle="Live server-authoritative permission codes enforced by HasPermissionCode."
+          action={<KeyRound className="h-4 w-4 text-[#5a3494]" />}
         >
           {rbac?.full_matrix_available ? (
-            <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                {Object.entries(rbac.roles).map(([roleKey, codes]) => (
-                  <div
-                    key={roleKey}
-                    className="rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4"
-                  >
-                    <p className="font-mono text-xs text-[#fb923c]">
-                      {ROLE_LABELS[roleKey as MembershipRole] ?? roleKey} ({codes.length} codes)
+            <div className="grid gap-4 md:grid-cols-2">
+              {Object.entries(rbac.roles).map(([roleKey, codes]) => (
+                <div
+                  key={roleKey}
+                  className="rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-[#151313]">
+                      {ROLE_LABELS[roleKey as MembershipRole] ?? roleKey}
                     </p>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {codes.map((code) => (
-                        <StatusBadge key={code} tone="neutral">
-                          {code}
-                        </StatusBadge>
-                      ))}
-                    </div>
+                    <Badge tone="lavender">{codes.length} codes</Badge>
                   </div>
-                ))}
-              </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {codes.map((code) => (
+                      <StatusBadge key={code} tone="neutral">
+                        {code}
+                      </StatusBadge>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
-            <p className="text-sm text-[#7a8296]">Full RBAC catalog unavailable.</p>
+            <EmptyState
+              title="Full RBAC catalog unavailable"
+              description="Role policy details require an authenticated University Admin session."
+            />
           )}
         </Panel>
       ) : null}
@@ -281,16 +361,16 @@ export function AdminDashboard({
             title="Placement & Competency Governance Oversight"
             subtitle="Read-only institutional visibility. Operational verification and candidate approval remain isolated to T&P Officers."
           >
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {drives.map((d) => (
                 <div
                   key={d.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] px-4 py-3 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e2dfd7] bg-[#f7f7f5] px-4 py-3 text-xs"
                 >
-                  <span className="font-medium text-[#eef0f5]">
+                  <span className="font-semibold text-[#151313]">
                     {d.company_name} — {d.role_title}
                   </span>
-                  <span className="font-mono text-[#7a8296]">
+                  <span className="tt-tabular font-mono text-[#6e6a68]">
                     {d.applications_count} applications · Min CGPA {d.min_cgpa}
                   </span>
                   <StatusBadge tone={d.status === "open" ? "success" : "neutral"}>
@@ -306,9 +386,9 @@ export function AdminDashboard({
               {applications.slice(0, 12).map((app) => (
                 <div
                   key={app.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] px-4 py-2.5 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e2dfd7] bg-[#f7f7f5] px-4 py-3 text-xs"
                 >
-                  <span className="text-[#eef0f5]">
+                  <span className="font-medium text-[#151313]">
                     {app.student_name} · {app.drive_title}
                   </span>
                   <StatusBadge
@@ -317,7 +397,7 @@ export function AdminDashboard({
                         ? "success"
                         : app.human_decision === "rejected"
                           ? "danger"
-                          : "accent"
+                          : "warning"
                     }
                   >
                     {app.human_decision}
@@ -339,19 +419,19 @@ export function AdminDashboard({
             </StatusBadge>
           }
         >
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {(auditLedger?.events ?? []).map((ev) => (
               <div
                 key={ev.id}
-                className="rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-3 text-xs"
+                className="rounded-xl border border-[#e2dfd7] bg-[#f7f7f5] p-3.5 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[#fb923c]">{ev.action}</span>
-                  <span className="font-mono text-[#7a8296]">
+                  <Badge tone="lavender">{ev.action}</Badge>
+                  <span className="font-mono text-[#6e6a68]">
                     hash:{ev.event_hash.slice(0, 16)}...
                   </span>
                 </div>
-                <p className="mt-1 text-[#eef0f5]">{ev.summary}</p>
+                <p className="mt-1.5 font-medium text-[#151313]">{ev.summary}</p>
               </div>
             ))}
           </div>
@@ -360,15 +440,47 @@ export function AdminDashboard({
 
       {activeTab === "compliance" ? (
         <UnimplementedCapabilityNotice
-          title="Departments, Compliance Exports & Subscription Plans"
+          title="Compliance Export Bundles & Subscription Plans"
           status="PLANNED"
-          description="Department hierarchy administration, regulatory compliance export bundles, and institutional SaaS billing are planned for later phases."
+          description="Regulatory NAAC/NIRF accreditation export bundles and institutional SaaS billing are planned for later phases."
           dependencies={[
-            "PostgreSQL 16 Row-Level Security (RLS)",
-            "Department/Branch schema & subscription metering module",
+            "Signed regulatory accreditation export templates",
+            "Subscription metering & quota enforcement module",
           ]}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={confirmToggleMem !== null}
+        title={
+          confirmToggleMem?.is_active
+            ? "Revoke institutional membership?"
+            : "Activate institutional membership?"
+        }
+        description={`${confirmToggleMem?.user_email ?? ""} will ${
+          confirmToggleMem?.is_active ? "immediately lose access to" : "regain access to"
+        } ${membership.institution_name}.`}
+        confirmLabel={confirmToggleMem?.is_active ? "Revoke Access" : "Activate Access"}
+        confirmVariant={confirmToggleMem?.is_active ? "danger" : "primary"}
+        busy={togglingMem}
+        onCancel={() => setConfirmToggleMem(null)}
+        onConfirm={async () => {
+          if (!confirmToggleMem) return;
+          setTogglingMem(true);
+          try {
+            await tenantService.updateMembership(instId, confirmToggleMem.id, {
+              is_active: !confirmToggleMem.is_active,
+            });
+            setConfirmToggleMem(null);
+            await refresh();
+            notify("Updated membership activation state.");
+          } catch (err) {
+            fail(err);
+          } finally {
+            setTogglingMem(false);
+          }
+        }}
+      />
     </div>
   );
 }

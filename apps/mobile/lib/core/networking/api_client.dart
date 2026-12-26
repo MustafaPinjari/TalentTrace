@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/auth_models.dart';
@@ -72,6 +73,9 @@ final coreDioProvider = Provider<Dio>((ref) {
       headers: const {'Content-Type': 'application/json'},
     ),
   );
+  if (kIsWeb) {
+    (dio.httpClientAdapter as dynamic).withCredentials = true;
+  }
 
   dio.interceptors.add(
     InterceptorsWrapper(
@@ -183,6 +187,101 @@ class MobileApiRepository {
       options: Options(headers: {'X-Institution-Id': institutionId}),
     );
     return DashboardOverview.fromJson(res.data ?? const {});
+  }
+
+  Future<MobileStudentProfile?> fetchMyStudentProfile(String institutionId) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/students/me/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return res.data == null ? null : MobileStudentProfile.fromJson(res.data!);
+  }
+
+  Future<MobileStudentProfile> updateRecruiterConsent(
+    String institutionId,
+    bool visible,
+  ) async {
+    await ensureCsrf();
+    final res = await _dio.patch<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/students/me/',
+      data: {'is_recruiter_visible': visible},
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return MobileStudentProfile.fromJson(res.data ?? const {});
+  }
+
+  Future<List<MobileEvidenceItem>> fetchEvidence(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/evidence/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(MobileEvidenceItem.fromJson)
+        .toList();
+  }
+
+  Future<void> submitEvidence(
+    String institutionId, {
+    required String kind,
+    required String title,
+    required String sourceUrl,
+    required String summary,
+    required List<String> claimedSkills,
+  }) async {
+    await ensureCsrf();
+    await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/evidence/',
+      data: {
+        'kind': kind,
+        'title': title,
+        'source_url': sourceUrl,
+        'summary': summary,
+        'claimed_skills': claimedSkills,
+      },
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+  }
+
+  Future<List<MobileCompetencyItem>> fetchCompetencies(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/competencies/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(MobileCompetencyItem.fromJson)
+        .toList();
+  }
+
+  Future<List<MobileDriveItem>> fetchDrives(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/placements/drives/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(MobileDriveItem.fromJson)
+        .toList();
+  }
+
+  Future<List<MobileApplicationItem>> fetchApplications(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/placements/applications/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(MobileApplicationItem.fromJson)
+        .toList();
+  }
+
+  Future<void> applyToDrive(String institutionId, String driveId) async {
+    await ensureCsrf();
+    await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/placements/drives/$driveId/apply/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
   }
 }
 

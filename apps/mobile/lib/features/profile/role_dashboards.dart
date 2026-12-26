@@ -1,19 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/role_dashboard_scaffold.dart';
+import '../student/student_mobile_workspace.dart';
 
 class StudentDashboardScreen extends StatelessWidget {
   const StudentDashboardScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const RoleDashboardScaffold(
-      expectedRole: 'student',
-      roleHeadline: 'STUDENT COMPETENCY WORKSPACE',
-      privacyBanner:
-          'Student scope active: only your personal dossier, evidence artifacts, '
-          'skill-gap recommendations, and placement applications are accessible.',
-    );
+    return const StudentMobileWorkspace();
   }
 }
 

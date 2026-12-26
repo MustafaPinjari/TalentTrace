@@ -124,3 +124,160 @@ class DashboardOverview {
     );
   }
 }
+
+class MobileStudentProfile {
+  const MobileStudentProfile({
+    required this.id,
+    required this.enrollmentNumber,
+    required this.department,
+    required this.graduationYear,
+    required this.cgpa,
+    required this.status,
+    required this.githubUsername,
+    required this.portfolioUrl,
+    required this.bio,
+    required this.isRecruiterVisible,
+  });
+
+  final String id;
+  final String enrollmentNumber;
+  final String department;
+  final int graduationYear;
+  final String cgpa;
+  final String status;
+  final String githubUsername;
+  final String portfolioUrl;
+  final String bio;
+  final bool isRecruiterVisible;
+
+  factory MobileStudentProfile.fromJson(Map<String, dynamic> json) {
+    return MobileStudentProfile(
+      id: (json['id'] ?? '').toString(),
+      enrollmentNumber: (json['enrollment_number'] ?? '').toString(),
+      department: (json['department'] ?? '').toString(),
+      graduationYear: int.tryParse((json['graduation_year'] ?? '2026').toString()) ?? 2026,
+      cgpa: (json['cgpa'] ?? '0.00').toString(),
+      status: (json['status'] ?? 'active').toString(),
+      githubUsername: (json['github_username'] ?? '').toString(),
+      portfolioUrl: (json['portfolio_url'] ?? '').toString(),
+      bio: (json['bio'] ?? '').toString(),
+      isRecruiterVisible: json['is_recruiter_visible'] == true,
+    );
+  }
+}
+
+class MobileEvidenceItem {
+  const MobileEvidenceItem({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.summary,
+    required this.verificationStatus,
+    required this.version,
+    required this.fingerprint,
+  });
+
+  final String id;
+  final String kind;
+  final String title;
+  final String summary;
+  final String verificationStatus;
+  final int version;
+  final String fingerprint;
+
+  factory MobileEvidenceItem.fromJson(Map<String, dynamic> json) {
+    return MobileEvidenceItem(
+      id: (json['id'] ?? '').toString(),
+      kind: (json['kind'] ?? 'project').toString(),
+      title: (json['title'] ?? '').toString(),
+      summary: (json['summary'] ?? '').toString(),
+      verificationStatus: (json['verification_status'] ?? 'submitted').toString(),
+      version: int.tryParse((json['version'] ?? '1').toString()) ?? 1,
+      fingerprint: (json['sha256_fingerprint'] ?? '').toString(),
+    );
+  }
+}
+
+class MobileCompetencyItem {
+  const MobileCompetencyItem({
+    required this.id,
+    required this.skillName,
+    required this.category,
+    required this.verificationState,
+    required this.confidenceScore,
+    required this.evidenceCount,
+  });
+
+  final String id;
+  final String skillName;
+  final String category;
+  final String verificationState;
+  final int confidenceScore;
+  final int evidenceCount;
+
+  factory MobileCompetencyItem.fromJson(Map<String, dynamic> json) {
+    return MobileCompetencyItem(
+      id: (json['id'] ?? '').toString(),
+      skillName: (json['skill_name'] ?? '').toString(),
+      category: (json['category'] ?? '').toString(),
+      verificationState: (json['verification_state'] ?? 'claimed').toString(),
+      confidenceScore: int.tryParse((json['confidence_score'] ?? '0').toString()) ?? 0,
+      evidenceCount: int.tryParse((json['evidence_count'] ?? '0').toString()) ?? 0,
+    );
+  }
+}
+
+class MobileDriveItem {
+  const MobileDriveItem({
+    required this.id,
+    required this.companyName,
+    required this.roleTitle,
+    required this.minCgpa,
+    required this.location,
+    required this.packageLpa,
+    required this.status,
+  });
+
+  final String id;
+  final String companyName;
+  final String roleTitle;
+  final String minCgpa;
+  final String location;
+  final String packageLpa;
+  final String status;
+
+  factory MobileDriveItem.fromJson(Map<String, dynamic> json) {
+    return MobileDriveItem(
+      id: (json['id'] ?? '').toString(),
+      companyName: (json['company_name'] ?? '').toString(),
+      roleTitle: (json['role_title'] ?? '').toString(),
+      minCgpa: (json['min_cgpa'] ?? '0.00').toString(),
+      location: (json['location'] ?? '').toString(),
+      packageLpa: (json['package_lpa'] ?? '').toString(),
+      status: (json['status'] ?? 'open').toString(),
+    );
+  }
+}
+
+class MobileApplicationItem {
+  const MobileApplicationItem({
+    required this.id,
+    required this.driveTitle,
+    required this.humanDecision,
+    required this.advisoryScore,
+  });
+
+  final String id;
+  final String driveTitle;
+  final String humanDecision;
+  final int advisoryScore;
+
+  factory MobileApplicationItem.fromJson(Map<String, dynamic> json) {
+    return MobileApplicationItem(
+      id: (json['id'] ?? '').toString(),
+      driveTitle: (json['drive_title'] ?? '').toString(),
+      humanDecision: (json['human_decision'] ?? 'pending').toString(),
+      advisoryScore: int.tryParse((json['ai_advisory_score'] ?? '0').toString()) ?? 0,
+    );
+  }
+}

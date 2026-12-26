@@ -6,7 +6,12 @@ import '../core/routing/app_router.dart';
 import '../core/theme/app_theme.dart';
 
 class TalentTraceApp extends ConsumerWidget {
-  const TalentTraceApp({super.key});
+  const TalentTraceApp({
+    super.key,
+    this.allowRuntimeFontFetch = true,
+  });
+
+  final bool allowRuntimeFontFetch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -15,7 +20,7 @@ class TalentTraceApp extends ConsumerWidget {
     return MaterialApp.router(
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark(),
+      theme: AppTheme.light(allowRuntimeFontFetch: allowRuntimeFontFetch),
       routerConfig: router,
     );
   }

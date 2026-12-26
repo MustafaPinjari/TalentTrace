@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { Badge, type BadgeTone, Card } from "@/components/ui/Primitives";
 import type { ModuleStatusItem } from "@/types/domain";
 
 export function StatCard({
@@ -9,23 +10,35 @@ export function StatCard({
   value,
   hint,
   accent = false,
+  tone,
+  icon,
 }: {
   label: string;
   value: string | number;
   hint?: string;
   accent?: boolean;
+  tone?: "default" | "lavender" | "yellow" | "coral";
+  icon?: ReactNode;
 }) {
+  const resolvedTone = tone ?? (accent ? "yellow" : "default");
+  const toneClasses = {
+    default:
+      "border-[1.5px] border-[#d8d4ca] bg-white shadow-[0_6px_20px_rgba(21,19,19,0.06),0_3px_0_rgba(21,19,19,0.08)]",
+    lavender: "border-2 border-[#151313] bg-[#f2eafe] shadow-[0_5px_0_#151313]",
+    yellow: "border-2 border-[#151313] bg-[#fccc42] shadow-[0_5px_0_#151313]",
+    coral: "border-2 border-[#151313] bg-[#ffe8e2] shadow-[0_5px_0_#151313]",
+  };
+
   return (
-    <div className="rounded-xl border border-[rgba(238,240,245,0.08)] bg-[#11141c] p-5">
-      <p className="text-xs font-medium text-[#7a8296]">{label}</p>
-      <p
-        className={`mt-2 text-2xl font-semibold tracking-tight ${
-          accent ? "text-[#fb923c]" : "text-[#eef0f5]"
-        }`}
-      >
+    <div className={`rounded-2xl p-6 transition-transform duration-150 hover:-translate-y-0.5 ${toneClasses[resolvedTone]}`}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-[#4a4746]">{label}</p>
+        {icon ? <span className="text-[#151313]">{icon}</span> : null}
+      </div>
+      <p className="tt-tabular mt-2.5 text-3xl font-bold tracking-tight text-[#151313] sm:text-[34px]">
         {value}
       </p>
-      {hint ? <p className="mt-1 text-xs text-[#a3a9b8]">{hint}</p> : null}
+      {hint ? <p className="mt-2 text-xs font-medium text-[#4a4746]">{hint}</p> : null}
     </div>
   );
 }
@@ -35,64 +48,63 @@ export function StatusBadge({
   tone = "neutral",
 }: {
   children: ReactNode;
-  tone?: "neutral" | "accent" | "success" | "danger" | "warning";
+  tone?: BadgeTone;
 }) {
-  const tones = {
-    neutral: "border-[rgba(238,240,245,0.12)] bg-[#1a1e28] text-[#a3a9b8]",
-    accent: "border-[rgba(249,115,22,0.28)] bg-[rgba(249,115,22,0.10)] text-[#fb923c]",
-    success: "border-[rgba(34,197,94,0.28)] bg-[rgba(34,197,94,0.10)] text-[#4ade80]",
-    danger: "border-[rgba(248,113,113,0.28)] bg-[rgba(248,113,113,0.10)] text-[#fca5a5]",
-    warning: "border-[rgba(250,204,21,0.28)] bg-[rgba(250,204,21,0.10)] text-[#fde047]",
-  };
-  return (
-    <span
-      className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-[11px] ${tones[tone]}`}
-    >
-      {children}
-    </span>
-  );
+  return <Badge tone={tone}>{children}</Badge>;
 }
 
 export function Panel({
   title,
   subtitle,
   action,
+  highlight = "none",
   children,
 }: {
   title: string;
   subtitle?: string;
   action?: ReactNode;
+  highlight?: "none" | "ink" | "lavender" | "yellow";
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-xl border border-[rgba(238,240,245,0.08)] bg-[#11141c] p-5">
+    <Card highlight={highlight}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-medium text-[#eef0f5]">{title}</h2>
-          {subtitle ? <p className="mt-1 text-sm text-[#a3a9b8]">{subtitle}</p> : null}
+          <h2 className="text-lg font-bold text-[#151313] sm:text-xl">{title}</h2>
+          {subtitle ? <p className="mt-1 text-sm text-[#4a4746]">{subtitle}</p> : null}
         </div>
         {action}
       </div>
-      <div className="mt-4">{children}</div>
-    </section>
+      <div className="mt-5">{children}</div>
+    </Card>
   );
 }
+
+const MODULE_TONE_MAP: Record<ModuleStatusItem["status"], BadgeTone> = {
+  IMPLEMENTED_AND_TESTED: "success",
+  IMPLEMENTED_NOT_FULLY_VERIFIED: "info",
+  SCAFFOLDED: "lavender",
+  DOCUMENTED_NOT_IMPLEMENTED: "warning",
+  PLANNED: "neutral",
+};
 
 export function ModuleStatusList({ items }: { items: ModuleStatusItem[] }) {
   if (!items.length) return null;
   return (
     <Panel
-      title="Module Development Status"
-      subtitle="Honest implementation state reported directly by Core API."
+      title="Platform Capability Status"
+      subtitle="Live verification transparency reported directly by Django Core API."
     >
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3.5 sm:grid-cols-2">
         {items.map((item) => (
           <div
             key={item.key}
-            className="flex items-center justify-between gap-3 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] px-3.5 py-2.5"
+            className="flex items-center justify-between gap-3 rounded-xl border border-[#d8d4ca] bg-[#f7f7f5] px-4 py-3.5 shadow-[0_2px_0_rgba(21,19,19,0.05)]"
           >
-            <span className="text-sm text-[#eef0f5]">{item.label}</span>
-            <StatusBadge tone="neutral">{item.status}</StatusBadge>
+            <span className="text-[15px] font-medium text-[#151313]">{item.label}</span>
+            <StatusBadge tone={MODULE_TONE_MAP[item.status] ?? "neutral"}>
+              {item.status.replaceAll("_", " ")}
+            </StatusBadge>
           </div>
         ))}
       </div>
@@ -114,13 +126,14 @@ export function UnimplementedCapabilityNotice({
   return (
     <Panel
       title={title}
-      subtitle="This module is intentionally not simulated with synthetic records."
+      subtitle="Module specification documented — not simulated with fabricated records."
       action={<StatusBadge tone="warning">{status}</StatusBadge>}
+      highlight="lavender"
     >
-      <p className="text-sm leading-6 text-[#a3a9b8]">{description}</p>
-      <div className="mt-4 rounded-lg border border-[rgba(238,240,245,0.08)] bg-[#0b0d14] p-4">
-        <p className="text-xs font-medium text-[#eef0f5]">Required Engineering Prerequisites</p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-[#a3a9b8]">
+      <p className="text-[15px] leading-relaxed text-[#4a4746]">{description}</p>
+      <div className="mt-5 rounded-xl border border-[#151313] bg-white p-5 shadow-[0_3px_0_#151313]">
+        <p className="text-sm font-bold text-[#151313]">Required Engineering Prerequisites</p>
+        <ul className="mt-2.5 list-disc space-y-1.5 pl-5 text-sm text-[#4a4746]">
           {dependencies.map((dep) => (
             <li key={dep}>{dep}</li>
           ))}

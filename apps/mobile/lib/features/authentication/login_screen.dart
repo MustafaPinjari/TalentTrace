@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/brand_widgets.dart';
 import 'auth_provider.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -13,8 +14,9 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  final _emailController = TextEditingController(text: 'student@quasar.edu');
-  final _passwordController = TextEditingController(text: 'DemoPassword!2026');
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _obscurePassword = true;
 
   @override
   void dispose() {
@@ -29,83 +31,127 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final isLoading = authState.status == AuthStatus.authenticating;
 
     return Scaffold(
-      appBar: AppBar(title: const Text(AppConfig.appName)),
+      appBar: AppBar(
+        title: const Row(
+          children: [
+            TalentTraceMark(size: 32),
+            SizedBox(width: 10),
+            Text(AppConfig.appName),
+          ],
+        ),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            const Text(
-              AppConfig.tagline,
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.textPrimary,
+            const Center(child: TalentTraceFullLogo(height: 54)),
+            const SizedBox(height: 14),
+            TalentTraceInkCard(
+              backgroundColor: AppTheme.lavenderSoft,
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TalentTraceBrandBadge(
+                    label: 'Verified Competency Workspace',
+                    backgroundColor: AppTheme.sunshineYellow,
+                    textColor: AppTheme.inkBlack,
+                    borderColor: AppTheme.inkBlack,
+                  ),
+                  SizedBox(height: 12),
+                  Text(
+                    AppConfig.tagline,
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      color: AppTheme.inkBlack,
+                    ),
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    'Sign in with your verified institutional account to access role-scoped competencies, evidence tracking, and campus placements.',
+                    style: TextStyle(fontSize: 15, color: AppTheme.textSecondary),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Sign in with your verified institutional account to access role-scoped competencies and placements.',
-              style: TextStyle(fontSize: 14, color: AppTheme.textSecondary),
             ),
             const SizedBox(height: 20),
-            if (authState.errorMessage != null)
-              Container(
-                margin: const EdgeInsets.only(bottom: 16),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.redAccent),
-                ),
-                child: Text(
-                  authState.errorMessage!,
-                  style: const TextStyle(color: Colors.redAccent, fontSize: 13),
-                ),
-              ),
-            TextField(
-              controller: _emailController,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: 'Institutional Email',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _passwordController,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Password',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              height: 46,
-              child: FilledButton(
-                onPressed: isLoading
-                    ? null
-                    : () {
-                        ref
-                            .read(authControllerProvider.notifier)
-                            .login(_emailController.text, _passwordController.text);
-                      },
-                child: Text(isLoading ? 'Signing in...' : 'Sign In'),
+            TalentTraceInkCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (authState.errorMessage != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppTheme.dangerBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.dangerText, width: 1.5),
+                      ),
+                      child: Text(
+                        authState.errorMessage!,
+                        style: const TextStyle(
+                          color: AppTheme.dangerText,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  TextField(
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Institutional Email',
+                      hintText: 'you@institution.edu',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _passwordController,
+                    obscureText: _obscurePassword,
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      hintText: 'Enter institutional password',
+                      suffixIcon: IconButton(
+                        tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                        icon: Icon(
+                          _obscurePassword ? Icons.visibility : Icons.visibility_off,
+                        ),
+                        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    height: 52,
+                    child: FilledButton(
+                      onPressed: isLoading
+                          ? null
+                          : () {
+                              ref
+                                  .read(authControllerProvider.notifier)
+                                  .login(_emailController.text, _passwordController.text);
+                            },
+                      child: Text(isLoading ? 'Signing in...' : 'Sign In'),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 24),
             const Text(
-              'Quick Demo Roles',
+              'Select Institutional Role Email',
               style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.textSecondary,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.inkBlack,
               ),
             ),
             const SizedBox(height: 10),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 10,
+              runSpacing: 10,
               children: [
                 for (final pair in const [
                   ('Student', 'student@quasar.edu'),
@@ -114,12 +160,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ('University Admin', 'admin@quasar.edu'),
                 ])
                   ActionChip(
-                    label: Text(pair.$1),
+                    backgroundColor: AppTheme.pureWhite,
+                    side: const BorderSide(color: AppTheme.inkBlack, width: 1.25),
+                    label: Text(
+                      pair.$1,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.inkBlack,
+                      ),
+                    ),
                     onPressed: isLoading
                         ? null
                         : () {
                             _emailController.text = pair.$2;
-                            _passwordController.text = 'DemoPassword!2026';
                           },
                   ),
               ],

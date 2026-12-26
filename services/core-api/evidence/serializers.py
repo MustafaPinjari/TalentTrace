@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
-from .models import EvidenceArtifact, validate_evidence_attachment
+from .models import EvidenceArtifact, EvidenceRevision
+from .validators import validate_evidence_attachment
 
 
 class EvidenceArtifactSerializer(serializers.ModelSerializer):
@@ -8,6 +9,7 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
     enrollment_number = serializers.CharField(
         source="student.enrollment_number", read_only=True
     )
+    has_attachment = serializers.SerializerMethodField()
 
     class Meta:
         model = EvidenceArtifact
@@ -23,10 +25,17 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
             "source_url",
             "summary",
             "claimed_skills",
+            "tags",
+            "academic_term",
+            "course_or_project_code",
+            "team_role",
             "original_filename",
             "content_type",
             "file_size_bytes",
+            "file_sha256",
             "sha256_fingerprint",
+            "has_attachment",
+            "version",
             "verification_status",
             "ai_confidence_score",
             "missing_metadata",
@@ -34,6 +43,9 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
             "rejection_reason",
             "verified_by",
             "verified_at",
+            "is_archived",
+            "archived_at",
+            "resubmitted_at",
             "created_at",
             "updated_at",
         )
@@ -42,10 +54,18 @@ class EvidenceArtifactSerializer(serializers.ModelSerializer):
     def get_student_name(self, obj) -> str:
         return obj.student.user.get_display_name()
 
+    def get_has_attachment(self, obj) -> bool:
+        return bool(obj.attachment and obj.attachment.name)
+
 
 class EvidenceCreateSerializer(serializers.ModelSerializer):
     claimed_skills = serializers.ListField(
         child=serializers.CharField(max_length=80),
+        required=False,
+        default=list,
+    )
+    tags = serializers.ListField(
+        child=serializers.CharField(max_length=48),
         required=False,
         default=list,
     )
@@ -57,7 +77,86 @@ class EvidenceCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = EvidenceArtifact
-        fields = ("kind", "title", "source_url", "summary", "claimed_skills", "attachment")
+        fields = (
+            "kind",
+            "title",
+            "source_url",
+            "summary",
+            "claimed_skills",
+            "tags",
+            "academic_term",
+            "course_or_project_code",
+            "team_role",
+            "attachment",
+        )
+
+
+class EvidenceUpdateSerializer(serializers.ModelSerializer):
+    claimed_skills = serializers.ListField(
+        child=serializers.CharField(max_length=80),
+        required=False,
+    )
+    tags = serializers.ListField(
+        child=serializers.CharField(max_length=48),
+        required=False,
+    )
+    attachment = serializers.FileField(
+        required=False,
+        allow_null=True,
+        validators=[validate_evidence_attachment],
+    )
+
+    class Meta:
+        model = EvidenceArtifact
+        fields = (
+            "kind",
+            "title",
+            "source_url",
+            "summary",
+            "claimed_skills",
+            "tags",
+            "academic_term",
+            "course_or_project_code",
+            "team_role",
+            "attachment",
+        )
+
+
+class EvidenceRevisionSerializer(serializers.ModelSerializer):
+    submitted_by_email = serializers.EmailField(
+        source="submitted_by.email", read_only=True, default=""
+    )
+    has_attachment = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EvidenceRevision
+        fields = (
+            "id",
+            "institution",
+            "evidence",
+            "version_number",
+            "kind",
+            "title",
+            "source_url",
+            "summary",
+            "claimed_skills",
+            "tags",
+            "original_filename",
+            "content_type",
+            "file_size_bytes",
+            "file_sha256",
+            "sha256_fingerprint",
+            "has_attachment",
+            "verification_status",
+            "rejection_reason",
+            "submitted_by",
+            "submitted_by_email",
+            "created_at",
+        )
+        read_only_fields = fields
+
+    def get_has_attachment(self, obj) -> bool:
+        return bool(obj.attachment and obj.attachment.name)
 
 
 class EvidenceVerifySerializer(serializers.Serializer):

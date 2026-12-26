@@ -3,7 +3,10 @@ from django.urls import path
 from .views import (
     EvidenceAnalyzeView,
     EvidenceDetailView,
+    EvidenceDownloadView,
     EvidenceListCreateView,
+    EvidenceResubmitView,
+    EvidenceRevisionListView,
     EvidenceVerifyView,
 )
 
@@ -29,5 +32,20 @@ urlpatterns = [
         "institutions/<uuid:institution_id>/evidence/<uuid:evidence_id>/verify/",
         EvidenceVerifyView.as_view(),
         name="evidence-verify",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/evidence/<uuid:evidence_id>/resubmit/",
+        EvidenceResubmitView.as_view(),
+        name="evidence-resubmit",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/evidence/<uuid:evidence_id>/revisions/",
+        EvidenceRevisionListView.as_view(),
+        name="evidence-revisions",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/evidence/<uuid:evidence_id>/download/",
+        EvidenceDownloadView.as_view(),
+        name="evidence-download",
     ),
 ]

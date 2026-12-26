@@ -49,8 +49,12 @@ export async function apiRequest<T>(
   const { target = "core", headers, method = "GET", ...init } = options;
   const baseUrl = getBaseUrl(target).replace(/\/+$/, "");
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
 
   const extraHeaders: Record<string, string> = {};
+  if (!isFormData) {
+    extraHeaders["Content-Type"] = "application/json";
+  }
   if (target === "core" && !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase())) {
     const csrf = await ensureCsrfToken();
     if (csrf) {
@@ -63,7 +67,6 @@ export async function apiRequest<T>(
     method,
     credentials: "include",
     headers: {
-      "Content-Type": "application/json",
       ...extraHeaders,
       ...headers,
     },
@@ -83,5 +86,52 @@ export async function apiRequest<T>(
     );
   }
 
-  return (await response.json()) as T;
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+export async function apiDownload(
+  path: string,
+  fallbackFilename = "attachment",
+  target: ServiceTarget = "core",
+): Promise<void> {
+  const baseUrl = getBaseUrl(target).replace(/\/+$/, "");
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+
+  const response = await fetch(`${baseUrl}${normalizedPath}`, {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    let payload: ApiErrorPayload | undefined;
+    try {
+      payload = (await response.json()) as ApiErrorPayload;
+    } catch {
+      payload = undefined;
+    }
+    throw new ApiClientError(
+      payload?.detail ?? payload?.message ?? `Download failed (${response.status})`,
+      response.status,
+      payload,
+    );
+  }
+
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i);
+  const resolvedName = match ? decodeURIComponent(match[1].replace(/"/g, "").trim()) : fallbackFilename;
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = resolvedName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
