@@ -28,6 +28,7 @@ class RoleDashboardScaffold extends ConsumerStatefulWidget {
 class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
   DashboardOverview? _overview;
   DemoRoleSnapshot? _demoSnapshot;
+  List<MobileNotificationItem> _notifications = const [];
   bool _loading = false;
   String? _error;
 
@@ -49,6 +50,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
           _error = 'Sample Demo Mode: displaying offline synthetic records.';
           _demoSnapshot = snap;
           _overview = snap.overview;
+          _notifications = MobileDemoData.notifications(active.institutionId);
         });
       }
       return;
@@ -59,11 +61,15 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
       _demoSnapshot = null;
     });
     try {
-      final data =
-          await ref.read(mobileApiRepositoryProvider).fetchDashboard(active.institutionId);
+      final repo = ref.read(mobileApiRepositoryProvider);
+      final data = await repo.fetchDashboard(active.institutionId);
+      final notifs = await repo.fetchNotifications(active.institutionId).catchError(
+            (_) => <MobileNotificationItem>[],
+          );
       if (mounted) {
         setState(() {
           _overview = data;
+          _notifications = notifs;
         });
       }
     } catch (err) {
@@ -147,6 +153,52 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Notifications',
+            icon: Badge.count(
+              count: _notifications.where((n) => !n.isRead).length,
+              isLabelVisible: _notifications.any((n) => !n.isRead),
+              child: const Icon(Icons.notifications_outlined),
+            ),
+            onPressed: () {
+              showModalBottomSheet<void>(
+                context: context,
+                backgroundColor: AppTheme.warmWhite,
+                builder: (ctx) => Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Institutional Notifications',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 12),
+                      if (_notifications.isEmpty)
+                        const Text('No notifications queued.')
+                      else
+                        ..._notifications.map(
+                          (n) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: TalentTraceInkCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(n.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                  const SizedBox(height: 4),
+                                  Text(n.body, style: const TextStyle(fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh),

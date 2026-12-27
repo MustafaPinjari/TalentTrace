@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ArrowRight,
   Award,
@@ -23,7 +23,7 @@ import { BrandFooter } from "@/components/layout/BrandFooter";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { Badge, Button } from "@/components/ui/Primitives";
 import { LoginScreen } from "@/features/authentication/LoginScreen";
-import { apiRequest } from "@/lib/api-client";
+import { useServiceHealth } from "@/hooks/useServiceHealth";
 import type { UserProfile } from "@/types/domain";
 
 const STAKEHOLDER_CARDS = [
@@ -126,29 +126,7 @@ export function LandingPage({
   onAuthenticated: (user: UserProfile) => void;
 }) {
   const [selectedEmail, setSelectedEmail] = useState<string>("");
-  const [coreStatus, setCoreStatus] = useState<"checking" | "online" | "offline">("checking");
-  const [agentStatus, setAgentStatus] = useState<"checking" | "online" | "offline">("checking");
-
-  useEffect(() => {
-    let active = true;
-    apiRequest("/health/", { target: "core" })
-      .then(() => {
-        if (active) setCoreStatus("online");
-      })
-      .catch(() => {
-        if (active) setCoreStatus("offline");
-      });
-    apiRequest("/health", { target: "agent" })
-      .then(() => {
-        if (active) setAgentStatus("online");
-      })
-      .catch(() => {
-        if (active) setAgentStatus("offline");
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { coreStatus, agentStatus } = useServiceHealth();
 
   const scrollToSignIn = (emailHint?: string) => {
     if (emailHint) setSelectedEmail(emailHint);

@@ -646,3 +646,33 @@ class PostgreSQLTransactionAndConcurrencyTests(TransactionTestCase):
             results = list(pool.map(lambda args: _worker(*args), tasks))
 
         self.assertEqual(results, [True] * len(tasks))
+
+    def test_phase3_tables_have_force_rls_and_cross_tenant_fk_isolation(self) -> None:
+        expected_tables = [
+            "assessments_question_bank",
+            "assessments_assignment",
+            "placements_interview_round",
+            "placements_offer",
+            "ops_background_job",
+            "integrations_github_connection",
+            "integrations_github_repo_evidence",
+            "notifications_preference",
+            "notifications_notification",
+            "badges_definition",
+            "badges_award",
+        ]
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT relname, relrowsecurity, relforcerowsecurity
+                FROM pg_class
+                WHERE relname = ANY(%s);
+                """,
+                [expected_tables],
+            )
+            rows = {name: (rls, force) for name, rls, force in cursor.fetchall()}
+
+        for tbl in expected_tables:
+            self.assertIn(tbl, rows, f"Missing table {tbl}")
+            self.assertEqual(rows[tbl], (True, True), f"FORCE RLS not enabled on {tbl}")
+

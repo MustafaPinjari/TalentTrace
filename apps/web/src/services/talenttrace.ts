@@ -1,21 +1,33 @@
 import { apiDownload, apiRequest } from "@/lib/api-client";
 import type {
+  AssessmentAssignment,
   AssessmentAttempt,
   AuditLedgerResponse,
+  BadgeCollectionResponse,
+  BadgeDefinitionRecord,
+  CompetencyHistoryRecord,
   DashboardOverviewResponse,
   Department,
   DriveApplication,
   EducationRecord,
   EvidenceArtifact,
   EvidenceRevision,
+  GitHubStatusResponse,
   InstitutionMembershipRecord,
+  InstitutionalReportResponse,
+  InterviewRound,
+  NotificationItem,
+  OpsStatusResponse,
   PaginatedResponse,
   PlacementDrive,
+  PlacementOffer,
   PracticalAssessment,
+  QuestionBankItem,
   RbacMatrixResponse,
   SkillCompetency,
   SkillGapResult,
   StudentAnalytics,
+  StudentBadgeAwardRecord,
   StudentImportBatch,
   StudentImportResponse,
   StudentProfile,
@@ -381,6 +393,10 @@ export const tenantService = {
 
   listCompetencies: (instId: string) =>
     apiRequest<SkillCompetency[]>(`/tenants/institutions/${instId}/competencies/`),
+  listCompetencyHistory: (instId: string) =>
+    apiRequest<CompetencyHistoryRecord[]>(
+      `/tenants/institutions/${instId}/competencies/history/`,
+    ),
   claimSkill: (
     instId: string,
     payload: { skill_name: string; category: string; claimed_level: string },
@@ -389,6 +405,24 @@ export const tenantService = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  appealCompetency: (instId: string, competencyId: string, appeal_notes: string) =>
+    apiRequest<SkillCompetency>(
+      `/tenants/institutions/${instId}/competencies/${competencyId}/appeal/`,
+      { method: "POST", body: JSON.stringify({ appeal_notes }) },
+    ),
+  reviewCompetency: (
+    instId: string,
+    competencyId: string,
+    payload: {
+      verification_state: "verified" | "rejected" | "reassessment_required" | "expired";
+      confidence_score?: number;
+      rationale?: string;
+    },
+  ) =>
+    apiRequest<SkillCompetency>(
+      `/tenants/institutions/${instId}/competencies/${competencyId}/review/`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
   runSkillGap: (
     instId: string,
     payload: {
@@ -403,6 +437,35 @@ export const tenantService = {
       { method: "POST", body: JSON.stringify(payload) },
     ),
 
+  listQuestionBank: (instId: string, skill?: string) =>
+    apiRequest<QuestionBankItem[]>(
+      `/tenants/institutions/${instId}/assessments/question-bank/${toQueryString({ skill })}`,
+    ),
+  createQuestionBankItem: (
+    instId: string,
+    payload: Partial<QuestionBankItem>,
+  ) =>
+    apiRequest<QuestionBankItem>(
+      `/tenants/institutions/${instId}/assessments/question-bank/`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  generateQuestionBankItems: (
+    instId: string,
+    payload: { skill_name: string; difficulty?: string; count?: number; save_to_bank?: boolean },
+  ) =>
+    apiRequest<{ inference_mode: string; saved_items: QuestionBankItem[] }>(
+      `/tenants/institutions/${instId}/assessments/question-bank/generate/`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  listAssignments: (instId: string) =>
+    apiRequest<AssessmentAssignment[]>(
+      `/tenants/institutions/${instId}/assessments/assignments/`,
+    ),
+  startAssignment: (instId: string, assignmentId: string) =>
+    apiRequest<AssessmentAttempt>(
+      `/tenants/institutions/${instId}/assessments/assignments/${assignmentId}/start/`,
+      { method: "POST" },
+    ),
   listAssessments: (instId: string) =>
     apiRequest<PracticalAssessment[]>(
       `/tenants/institutions/${instId}/assessments/`,
@@ -413,16 +476,62 @@ export const tenantService = {
     ),
   submitAttempt: (
     instId: string,
-    payload: { assessment_id: string; submission_url: string; submission_notes: string },
+    payload: {
+      assessment_id: string;
+      submission_url: string;
+      submission_notes: string;
+      submitted_code?: string;
+      submitted_answers?: Record<string, unknown>;
+      integrity_telemetry?: Record<string, unknown>;
+    },
   ) =>
     apiRequest<AssessmentAttempt>(
       `/tenants/institutions/${instId}/assessments/attempts/`,
       { method: "POST", body: JSON.stringify(payload) },
     ),
+  submitExistingAttempt: (
+    instId: string,
+    attemptId: string,
+    payload: {
+      submission_url?: string;
+      submission_notes?: string;
+      submitted_code?: string;
+      submitted_answers?: Record<string, unknown>;
+      integrity_telemetry?: Record<string, unknown>;
+    },
+  ) =>
+    apiRequest<AssessmentAttempt>(
+      `/tenants/institutions/${instId}/assessments/attempts/${attemptId}/submit/`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  submitCodeDefense: (
+    instId: string,
+    attemptId: string,
+    answers: Array<{ question_id: string; answer: string }>,
+  ) =>
+    apiRequest<AssessmentAttempt>(
+      `/tenants/institutions/${instId}/assessments/attempts/${attemptId}/defense/`,
+      { method: "POST", body: JSON.stringify({ answers }) },
+    ),
+  reviewAttemptIntegrity: (
+    instId: string,
+    attemptId: string,
+    integrity_status: "clean" | "advisory_flag" | "human_reviewed" | "cleared",
+    notes: string,
+  ) =>
+    apiRequest<AssessmentAttempt>(
+      `/tenants/institutions/${instId}/assessments/attempts/${attemptId}/integrity/`,
+      { method: "POST", body: JSON.stringify({ integrity_status, notes }) },
+    ),
   reviewAttempt: (
     instId: string,
     attemptId: string,
-    payload: { status: "passed" | "needs_work"; score: number; evaluator_notes: string },
+    payload: {
+      status: "passed" | "needs_work";
+      score: number;
+      evaluator_notes: string;
+      require_reassessment?: boolean;
+    },
   ) =>
     apiRequest<AssessmentAttempt>(
       `/tenants/institutions/${instId}/assessments/attempts/${attemptId}/review/`,
@@ -519,4 +628,166 @@ export const tenantService = {
 
   getAuditLedger: (instId: string) =>
     apiRequest<AuditLedgerResponse>(`/tenants/institutions/${instId}/audit/`),
+
+  listInterviews: (instId: string) =>
+    apiRequest<InterviewRound[]>(
+      `/tenants/institutions/${instId}/placements/interviews/`,
+    ),
+  scheduleInterview: (
+    instId: string,
+    payload: {
+      application_id: string;
+      round_number?: number;
+      stage?: string;
+      scheduled_at: string;
+      duration_minutes?: number;
+      location_or_link?: string;
+      interviewer_name: string;
+      interviewer_email?: string;
+      notes?: string;
+    },
+  ) =>
+    apiRequest<InterviewRound>(
+      `/tenants/institutions/${instId}/placements/interviews/`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  updateInterview: (
+    instId: string,
+    interviewId: string,
+    payload: Partial<{
+      status: string;
+      technical_score: number;
+      recommendation: string;
+      feedback: string;
+      notes: string;
+    }>,
+  ) =>
+    apiRequest<InterviewRound>(
+      `/tenants/institutions/${instId}/placements/interviews/${interviewId}/`,
+      { method: "PATCH", body: JSON.stringify(payload) },
+    ),
+
+  listOffers: (instId: string) =>
+    apiRequest<PlacementOffer[]>(
+      `/tenants/institutions/${instId}/placements/offers/`,
+    ),
+  createOffer: (
+    instId: string,
+    payload: {
+      application_id: string;
+      role_title?: string;
+      compensation_lpa: string;
+      compensation_details?: string;
+      decision_notes?: string;
+    },
+  ) =>
+    apiRequest<PlacementOffer>(
+      `/tenants/institutions/${instId}/placements/offers/`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+  actionOffer: (
+    instId: string,
+    offerId: string,
+    action: "submit_for_approval" | "approve_and_release" | "accept" | "reject" | "withdraw",
+    notes = "",
+  ) =>
+    apiRequest<PlacementOffer>(
+      `/tenants/institutions/${instId}/placements/offers/${offerId}/action/`,
+      { method: "POST", body: JSON.stringify({ action, notes }) },
+    ),
+
+  getReports: (instId: string, reportType = "summary") =>
+    apiRequest<InstitutionalReportResponse>(
+      `/tenants/institutions/${instId}/placements/reports/${toQueryString({ type: reportType })}`,
+    ),
+  exportReport: (instId: string, reportType: string, exportFormat: "csv" | "xlsx") =>
+    apiDownload(
+      `/tenants/institutions/${instId}/placements/reports/export/${toQueryString({
+        type: reportType,
+        export_format: exportFormat,
+      })}`,
+      `talenttrace_${reportType}.${exportFormat}`,
+    ),
+
+  listNotifications: (instId: string) =>
+    apiRequest<NotificationItem[]>(
+      `/tenants/institutions/${instId}/notifications/`,
+    ),
+  markNotificationRead: (instId: string, notificationId: string) =>
+    apiRequest<NotificationItem>(
+      `/tenants/institutions/${instId}/notifications/${notificationId}/read/`,
+      { method: "POST" },
+    ),
+
+  getGitHubStatus: (instId: string) =>
+    apiRequest<GitHubStatusResponse>(
+      `/tenants/institutions/${instId}/integrations/github/status/`,
+    ),
+  getGitHubAuthorizeUrl: (instId: string) =>
+    apiRequest<{ authorize_url: string; state: string; scope: string }>(
+      `/tenants/institutions/${instId}/integrations/github/authorize/`,
+    ),
+  disconnectGitHub: (instId: string) =>
+    apiRequest<{ detail: string }>(
+      `/tenants/institutions/${instId}/integrations/github/disconnect/`,
+      { method: "POST" },
+    ),
+  linkGitHubRepo: (instId: string, repo_full_name: string) =>
+    apiRequest<Record<string, unknown>>(
+      `/tenants/institutions/${instId}/integrations/github/repos/link/`,
+      { method: "POST", body: JSON.stringify({ repo_full_name, create_evidence: true }) },
+    ),
+
+  getOpsStatus: (instId: string) =>
+    apiRequest<OpsStatusResponse>(`/tenants/institutions/${instId}/ops/jobs/`),
+  processDueOpsJobs: (instId: string) =>
+    apiRequest<{ processed_count: number }>(
+      `/tenants/institutions/${instId}/ops/jobs/`,
+      { method: "POST" },
+    ),
+
+  getBadgeCollection: (
+    instId: string,
+    opts?: { student_id?: string; scope?: "core" | "all" },
+  ) =>
+    apiRequest<BadgeCollectionResponse>(
+      `/tenants/institutions/${instId}/badges/${toQueryString(opts ?? {})}`,
+    ),
+  listBadgeDefinitions: (instId: string, coreOnly?: boolean) =>
+    apiRequest<BadgeDefinitionRecord[]>(
+      `/tenants/institutions/${instId}/badges/definitions/${toQueryString(
+        coreOnly ? { core_only: "true" } : {},
+      )}`,
+    ),
+  updateBadgeDefinition: (
+    instId: string,
+    definitionId: string,
+    payload: Partial<
+      Pick<BadgeDefinitionRecord, "name" | "description" | "unlock_criteria" | "threshold" | "is_active" | "rarity">
+    >,
+  ) =>
+    apiRequest<BadgeDefinitionRecord>(
+      `/tenants/institutions/${instId}/badges/definitions/${definitionId}/`,
+      { method: "PATCH", body: JSON.stringify(payload) },
+    ),
+  evaluateBadges: (instId: string, student_id?: string) =>
+    apiRequest<{ evaluated_students: number; newly_awarded: number }>(
+      `/tenants/institutions/${instId}/badges/evaluate/`,
+      { method: "POST", body: JSON.stringify(student_id ? { student_id } : {}) },
+    ),
+  revokeBadgeAward: (instId: string, awardId: string, reason: string) =>
+    apiRequest<StudentBadgeAwardRecord>(
+      `/tenants/institutions/${instId}/badges/awards/${awardId}/revoke/`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+  verifyBadgeCode: (instId: string, verificationCode: string) =>
+    apiRequest<{
+      verified: boolean;
+      verification_code: string;
+      badge_name: string;
+      institution_name: string;
+      holder: string;
+      earned_at: string;
+      verification_requirement: string;
+    }>(`/tenants/institutions/${instId}/badges/verify/${verificationCode}/`),
 };

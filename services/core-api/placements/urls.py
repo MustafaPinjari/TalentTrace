@@ -1,13 +1,19 @@
 from django.urls import path
 
 from .views import (
+    DriveAdvisoryShortlistView,
     DriveApplicationsListView,
     DriveApplyView,
-    DriveAdvisoryShortlistView,
     HumanPlacementDecisionView,
+    InterviewRoundDetailView,
+    InterviewRoundListCreateView,
     JobAnalysisView,
     PlacementDriveDetailView,
     PlacementDriveListCreateView,
+    PlacementOfferActionView,
+    PlacementOfferListCreateView,
+    PlacementReportExportView,
+    PlacementReportsView,
 )
 
 app_name = "placements"
@@ -47,5 +53,35 @@ urlpatterns = [
         "institutions/<uuid:institution_id>/placements/applications/<uuid:application_id>/decision/",
         HumanPlacementDecisionView.as_view(),
         name="human-decision",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/placements/interviews/",
+        InterviewRoundListCreateView.as_view(),
+        name="interview-list-create",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/placements/interviews/<uuid:interview_id>/",
+        InterviewRoundDetailView.as_view(),
+        name="interview-detail",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/placements/offers/",
+        PlacementOfferListCreateView.as_view(),
+        name="offer-list-create",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/placements/offers/<uuid:offer_id>/action/",
+        PlacementOfferActionView.as_view(),
+        name="offer-action",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/placements/reports/",
+        PlacementReportsView.as_view(),
+        name="reports-view",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/placements/reports/export/",
+        PlacementReportExportView.as_view(),
+        name="reports-export",
     ),
 ]

@@ -277,6 +277,7 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Complete Redesign E2E", () =
     await page.getByRole("button", { name: "Archive Artifact" }).click();
 
     await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("button", { name: /^Sign in$/i })).toBeVisible({ timeout: 10_000 });
     await loginAs(page, "officer@quasar.edu", /TRAINING & PLACEMENT OFFICER WORKSPACE/i);
     await page.getByRole("button", { name: "Student Directory" }).click();
     await expect(page.getByText(/Total Cohort/i)).toBeVisible();
@@ -284,6 +285,7 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Complete Redesign E2E", () =
     await expect(page.getByRole("button", { name: "Save Verified Standing" })).toBeVisible();
 
     await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("button", { name: /^Sign in$/i })).toBeVisible({ timeout: 10_000 });
     await loginAs(page, "admin@quasar.edu", /UNIVERSITY GOVERNANCE & RBAC/i);
     await page.getByRole("button", { name: "Institution Profile" }).click();
     await expect(
@@ -291,5 +293,48 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Complete Redesign E2E", () =
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Save Verified Standing" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Add Department" })).toHaveCount(0);
+  });
+
+  test("Phase 3A-3D end-to-end: student challenge & notifications, TPO interviews & reports, admin compliance/ops visibility", async ({
+    page,
+  }) => {
+    await loginAs(page, "student@quasar.edu", /STUDENT WORKSPACE/i);
+    await page.getByRole("button", { name: "Assessments" }).click();
+    await expect(page.getByText(/Assigned Verification Challenges/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: /Start Randomized Challenge|Resume Attempt/i }).first()).toBeVisible();
+    await page.getByRole("button", { name: /Start Randomized Challenge|Resume Attempt/i }).first().click();
+    await expect(page.getByText(/Live Verification Session/i)).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: /Submit Solution & Trigger Defense/i }).click();
+    await expect(page.getByText(/Live AI Code Defense|Attempt/i).first()).toBeVisible({ timeout: 10_000 });
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+    await expect(page.getByText(/Notifications Feed/i)).toBeVisible();
+
+    // Student Profile renders 22 Core + +91 Expanded Achievement Badges with genuine transparent PNGs
+    await page.getByRole("button", { name: "My Profile & Consent" }).click();
+    await expect(page.getByText(/Achievement Badges Collection/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("A. Technical Badges")).toBeVisible();
+    await expect(page.getByText("B. Achievement Badges")).toBeVisible();
+    await expect(page.getByText("C. Milestone Badges")).toBeVisible();
+    await expect(page.getByRole("img", { name: "Python Expert" })).toBeVisible();
+    await page.getByRole("button", { name: /Browse \+91 Skill Library/i }).click();
+    await expect(page.getByText(/Expanded Skill Badge Library/i)).toBeVisible();
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("button", { name: /^Sign in$/i })).toBeVisible({ timeout: 10_000 });
+    await loginAs(page, "officer@quasar.edu", /TRAINING & PLACEMENT OFFICER WORKSPACE/i);
+    await page.getByRole("button", { name: "Interviews & Outcomes" }).click();
+    await expect(page.getByText(/Schedule Interview Round/i)).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Reports & Notifications" }).click();
+    await expect(page.getByText(/Institutional Reports & Spreadsheet Exports/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: /Excel \(\.xlsx\)/i })).toBeVisible();
+    await expect(page.getByText(/Question Bank & AI Generator/i)).toBeVisible();
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("button", { name: /^Sign in$/i })).toBeVisible({ timeout: 10_000 });
+    await loginAs(page, "admin@quasar.edu", /UNIVERSITY GOVERNANCE & RBAC/i);
+    await page.getByRole("button", { name: "Compliance & Plans" }).click();
+    await expect(page.getByText(/Institutional Reports & Spreadsheet Exports/i)).toBeVisible();
+    await expect(page.getByText(/Institutional Badge Governance & Revocations/i)).toBeVisible();
   });
 });

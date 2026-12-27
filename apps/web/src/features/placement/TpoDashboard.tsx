@@ -24,7 +24,6 @@ import {
   Panel,
   StatCard,
   StatusBadge,
-  UnimplementedCapabilityNotice,
 } from "@/components/shared/DashboardWidgets";
 import {
   Badge,
@@ -37,16 +36,30 @@ import {
   Select,
 } from "@/components/ui/Primitives";
 import { EvidenceRevisionsPanel } from "@/features/evidence/EvidenceVaultWorkspace";
+import { AchievementBadgesGallery } from "@/features/badges/AchievementBadgesGallery";
+import {
+  InterviewAndOfferPanel,
+  NotificationsPanel,
+  ReportsAndBankPanel,
+  TpoIntegrityQueuePanel,
+} from "@/features/placement/Phase3SharedPanels";
 import { TpoStudentManagementPanel } from "@/features/placement/TpoStudentManagementPanel";
 import { ApiClientError } from "@/lib/api-client";
 import { tenantService } from "@/services/talenttrace";
 import type {
   AssessmentAttempt,
+  BadgeCollectionResponse,
   DashboardOverviewResponse,
   DriveApplication,
   EvidenceArtifact,
+  InstitutionalReportResponse,
+  InterviewRound,
+  NotificationItem,
+  OpsStatusResponse,
   PlacementDrive,
+  PlacementOffer,
   PracticalAssessment,
+  QuestionBankItem,
   SkillCompetency,
   SkillGapResult,
   StudentProfile,
@@ -70,6 +83,14 @@ export function TpoDashboard({
   const [attempts, setAttempts] = useState<AssessmentAttempt[]>([]);
   const [drives, setDrives] = useState<PlacementDrive[]>([]);
   const [applications, setApplications] = useState<DriveApplication[]>([]);
+  const [interviews, setInterviews] = useState<InterviewRound[]>([]);
+  const [offers, setOffers] = useState<PlacementOffer[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [questionBank, setQuestionBank] = useState<QuestionBankItem[]>([]);
+  const [report, setReport] = useState<InstitutionalReportResponse | null>(null);
+  const [opsStatus, setOpsStatus] = useState<OpsStatusResponse | null>(null);
+  const [badgeCollection, setBadgeCollection] = useState<BadgeCollectionResponse | null>(null);
+  const [badgeScope, setBadgeScope] = useState<"core" | "all">("core");
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
   const [targetRole, setTargetRole] = useState("Backend Engineer");
@@ -98,7 +119,23 @@ export function TpoDashboard({
     setLoading(true);
     setError(null);
     try {
-      const [dash, studs, evs, comps, assmts, atts, drvs, apps] = await Promise.all([
+      const [
+        dash,
+        studs,
+        evs,
+        comps,
+        assmts,
+        atts,
+        drvs,
+        apps,
+        ivRows,
+        offerRows,
+        notifRows,
+        bankRows,
+        repRes,
+        opsRes,
+        badgeColRes,
+      ] = await Promise.all([
         tenantService.getDashboard(instId),
         tenantService.listStudents(instId),
         tenantService.listEvidence(instId),
@@ -107,9 +144,22 @@ export function TpoDashboard({
         tenantService.listAttempts(instId),
         tenantService.listDrives(instId),
         tenantService.listApplications(instId),
+        tenantService.listInterviews(instId).catch(() => []),
+        tenantService.listOffers(instId).catch(() => []),
+        tenantService.listNotifications(instId).catch(() => []),
+        tenantService.listQuestionBank(instId).catch(() => []),
+        tenantService.getReports(instId, "summary").catch(() => null),
+        tenantService.getOpsStatus(instId).catch(() => null),
+        tenantService
+          .getBadgeCollection(instId, {
+            student_id: selectedStudentId || undefined,
+            scope: badgeScope,
+          })
+          .catch(() => null),
       ]);
       setOverview(dash);
       setStudents(studs);
+      const effectiveStudId = selectedStudentId || (studs.length ? studs[0].id : "");
       if (studs.length && !selectedStudentId) {
         setSelectedStudentId(studs[0].id);
       }
@@ -119,12 +169,26 @@ export function TpoDashboard({
       setAttempts(atts);
       setDrives(drvs);
       setApplications(apps);
+      setInterviews(ivRows);
+      setOffers(offerRows);
+      setNotifications(notifRows);
+      setQuestionBank(bankRows);
+      setReport(repRes);
+      setOpsStatus(opsRes);
+      if (badgeColRes) {
+        setBadgeCollection(badgeColRes);
+      } else if (effectiveStudId) {
+        tenantService
+          .getBadgeCollection(instId, { student_id: effectiveStudId, scope: badgeScope })
+          .then(setBadgeCollection)
+          .catch(() => null);
+      }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load TPO dashboard.");
     } finally {
       setLoading(false);
     }
-  }, [instId, selectedStudentId]);
+  }, [instId, selectedStudentId, badgeScope]);
 
   useEffect(() => {
     let active = true;
@@ -466,74 +530,178 @@ export function TpoDashboard({
       ) : null}
 
       {activeTab === "competency_review" ? (
-        <Panel
-          title="Institutional Skill-Gap Analytics"
-          subtitle="Run targeted skill-gap analysis for an enrolled student against industry benchmarks."
-        >
-          <div className="flex flex-wrap gap-3">
-            <Select
-              value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="w-auto min-w-[240px]"
-            >
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.full_name} ({s.enrollment_number})
-                </option>
-              ))}
-            </Select>
-            <Input
-              value={targetRole}
-              onChange={(e) => setTargetRole(e.target.value)}
-              className="flex-1 min-w-[200px]"
-            />
-            <Button
-              variant="primary"
-              onClick={async () => {
-                if (!selectedStudentId) return;
-                try {
-                  const res = await tenantService.runSkillGap(instId, {
-                    student_id: selectedStudentId,
-                    target_role: targetRole,
-                  });
-                  setSkillGap(res);
-                } catch (err) {
-                  fail(err);
-                }
-              }}
-            >
-              Evaluate Student Readiness
-            </Button>
-          </div>
-          {skillGap ? (
-            <div className="mt-5 space-y-4 rounded-2xl border-2 border-[#151313] bg-[#f7f7f5] p-5 text-xs">
-              <ReadinessGauge
-                score={skillGap.readiness_score}
-                label={`${skillGap.target_role} — Readiness ${skillGap.readiness_score}%`}
-                sublabel="Verified skills matched against role baseline"
+        <div className="space-y-6">
+          <Panel
+            title="Institutional Skill-Gap Analytics"
+            subtitle="Run targeted skill-gap analysis for an enrolled student against industry benchmarks."
+          >
+            <div className="flex flex-wrap gap-3">
+              <Select
+                value={selectedStudentId}
+                onChange={(e) => setSelectedStudentId(e.target.value)}
+                className="w-auto min-w-[240px]"
+              >
+                {students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.full_name} ({s.enrollment_number})
+                  </option>
+                ))}
+              </Select>
+              <Input
+                value={targetRole}
+                onChange={(e) => setTargetRole(e.target.value)}
+                className="flex-1 min-w-[200px]"
               />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-[#8dd9b0] bg-[#dcf7e8] p-3">
-                  <p className="font-semibold text-[#146c43]">
-                    Matched: {skillGap.matched_skills.join(", ") || "None"}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[#ffb19e] bg-[#ffe8e2] p-3">
-                  <p className="font-semibold text-[#a6290e]">
-                    Missing: {skillGap.missing_skills.join(", ") || "None"}
-                  </p>
+              <Button
+                variant="primary"
+                onClick={async () => {
+                  if (!selectedStudentId) return;
+                  try {
+                    const res = await tenantService.runSkillGap(instId, {
+                      student_id: selectedStudentId,
+                      target_role: targetRole,
+                    });
+                    setSkillGap(res);
+                  } catch (err) {
+                    fail(err);
+                  }
+                }}
+              >
+                Evaluate Student Readiness
+              </Button>
+            </div>
+            {skillGap ? (
+              <div className="mt-5 space-y-4 rounded-2xl border-2 border-[#151313] bg-[#f7f7f5] p-5 text-xs">
+                <ReadinessGauge
+                  score={skillGap.readiness_score}
+                  label={`${skillGap.target_role} — Readiness ${skillGap.readiness_score}%`}
+                  sublabel="Verified skills matched against role baseline"
+                />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl border border-[#8dd9b0] bg-[#dcf7e8] p-3">
+                    <p className="font-semibold text-[#146c43]">
+                      Matched: {skillGap.matched_skills.join(", ") || "None"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#ffb19e] bg-[#ffe8e2] p-3">
+                    <p className="font-semibold text-[#a6290e]">
+                      Missing: {skillGap.missing_skills.join(", ") || "None"}
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
-          ) : null}
-        </Panel>
+            ) : null}
+          </Panel>
+
+          <Panel
+            title="Human Verification & Appeal Queue"
+            subtitle="Certificates and AI inferences never auto-verify skills. Approve or reassess evaluated student competencies below."
+          >
+            {competencies.length ? (
+              <div className="space-y-3">
+                {competencies.map((comp) => (
+                  <div
+                    key={comp.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-[#151313]">
+                        {comp.skill_name} · {comp.student_name ?? comp.enrollment_number}
+                      </p>
+                      <p className="text-xs text-[#4a4746]">
+                        State: <strong>{comp.verification_state}</strong> · Confidence:{" "}
+                        {comp.confidence_score}% · Appeal: {comp.appeal_status ?? "none"}
+                      </p>
+                      {comp.appeal_notes ? (
+                        <p className="mt-1 text-xs text-[#a6290e]">Appeal: {comp.appeal_notes}</p>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {["pending_human_approval", "assessed", "failed", "appeal_requested"].includes(
+                        comp.verification_state,
+                      ) || comp.appeal_status === "requested" ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={async () => {
+                              try {
+                                await tenantService.reviewCompetency(instId, comp.id, {
+                                  verification_state: "verified",
+                                  confidence_score: Math.max(comp.confidence_score, 85),
+                                  rationale: "Approved by T&P Officer",
+                                });
+                                await refresh();
+                                notify(`Verified competency ${comp.skill_name}.`);
+                              } catch (err) {
+                                fail(err);
+                              }
+                            }}
+                          >
+                            Verify Skill
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={async () => {
+                              try {
+                                await tenantService.reviewCompetency(instId, comp.id, {
+                                  verification_state: "reassessment_required",
+                                  rationale: "Officer requested fresh practical evaluation",
+                                });
+                                await refresh();
+                                notify(`Requested reassessment for ${comp.skill_name}.`);
+                              } catch (err) {
+                                fail(err);
+                              }
+                            }}
+                          >
+                            Require Reassessment
+                          </Button>
+                        </>
+                      ) : (
+                        <StatusBadge tone={comp.verification_state === "verified" ? "success" : "neutral"}>
+                          {comp.verification_state}
+                        </StatusBadge>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState title="No competencies queued" description="Declared and assessed student competencies will appear here." />
+            )}
+          </Panel>
+
+          <AchievementBadgesGallery
+            instId={instId}
+            role="tp_officer"
+            collection={badgeCollection}
+            students={students}
+            selectedStudentId={selectedStudentId}
+            onSelectStudent={setSelectedStudentId}
+            scope={badgeScope}
+            onScopeChange={setBadgeScope}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
+        </div>
       ) : null}
 
       {activeTab === "assessments" ? (
-        <Panel
-          title="Practical Assessment Evaluation"
-          subtitle={`${assessments.length} active assessment(s). Grade student submissions below.`}
-        >
+        <div className="space-y-6">
+          <TpoIntegrityQueuePanel
+            instId={instId}
+            attempts={attempts}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
+          <Panel
+            title="Practical Assessment Evaluation"
+            subtitle={`${assessments.length} active assessment(s). Grade student submissions below.`}
+          >
           <div className="space-y-3">
             {attempts.map((att) => (
               <div
@@ -599,6 +767,7 @@ export function TpoDashboard({
             ) : null}
           </div>
         </Panel>
+        </div>
       ) : null}
 
       {activeTab === "drives" ? (
@@ -805,27 +974,44 @@ export function TpoDashboard({
       ) : null}
 
       {activeTab === "interviews" ? (
-        <UnimplementedCapabilityNotice
-          title="Interview Management & Placement Outcomes"
-          status="DOCUMENTED_NOT_IMPLEMENTED"
-          description="Interview slot scheduling, panel scorecards, and final offer tracking are planned placement extensions beyond eligibility approval."
-          dependencies={[
-            "InterviewSlot and OfferRecord Django models & migrations",
-            "Recruiter interview feedback permissions separated from TPO eligibility",
-          ]}
+        <InterviewAndOfferPanel
+          instId={instId}
+          role="tp_officer"
+          applications={applications}
+          interviews={interviews}
+          offers={offers}
+          onRefresh={refresh}
+          onNotify={notify}
+          onFail={fail}
         />
       ) : null}
 
       {activeTab === "reports" ? (
-        <UnimplementedCapabilityNotice
-          title="Placement Reports & Officer Notifications"
-          status="PLANNED"
-          description="Scheduled CSV/PDF accreditation exports and async notification alerts are queued for async worker pipelines."
-          dependencies={[
-            "Async export job queue worker",
-            "Notification delivery preferences per InstitutionMembership",
-          ]}
-        />
+        <div className="space-y-6">
+          <ReportsAndBankPanel
+            instId={instId}
+            report={report}
+            questionBank={questionBank}
+            opsStatus={opsStatus}
+            showBankAndOps={true}
+            onReportTypeChange={async (nextType) => {
+              try {
+                setReport(await tenantService.getReports(instId, nextType));
+              } catch (err) {
+                fail(err);
+              }
+            }}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
+          <NotificationsPanel
+            instId={instId}
+            notifications={notifications}
+            onRefresh={refresh}
+            onFail={fail}
+          />
+        </div>
       ) : null}
     </div>
   );

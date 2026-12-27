@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/auth_models.dart';
+import '../../models/badge_models.dart';
 import '../config/app_config.dart';
 
 class SessionExpiredException implements Exception {
@@ -282,6 +283,188 @@ class MobileApiRepository {
       '/tenants/institutions/$institutionId/placements/drives/$driveId/apply/',
       options: Options(headers: {'X-Institution-Id': institutionId}),
     );
+  }
+
+  Future<List<MobileAssignmentItem>> fetchAssignments(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/assessments/assignments/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(MobileAssignmentItem.fromJson)
+        .toList();
+  }
+
+  Future<MobileAttemptItem> startAssignment(String institutionId, String assignmentId) async {
+    await ensureCsrf();
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/assessments/assignments/$assignmentId/start/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return MobileAttemptItem.fromJson(res.data ?? const {});
+  }
+
+  Future<List<MobileAttemptItem>> fetchAttempts(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/assessments/attempts/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(MobileAttemptItem.fromJson)
+        .toList();
+  }
+
+  Future<MobileAttemptItem> submitAttempt(
+    String institutionId,
+    String attemptId, {
+    required String submittedCode,
+    required Map<String, dynamic> submittedAnswers,
+    required String submissionNotes,
+  }) async {
+    await ensureCsrf();
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/assessments/attempts/$attemptId/submit/',
+      data: {
+        'submitted_code': submittedCode,
+        'submitted_answers': submittedAnswers,
+        'submission_notes': submissionNotes,
+      },
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return MobileAttemptItem.fromJson(res.data ?? const {});
+  }
+
+  Future<MobileAttemptItem> submitCodeDefense(
+    String institutionId,
+    String attemptId,
+    List<Map<String, String>> answers,
+  ) async {
+    await ensureCsrf();
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/assessments/attempts/$attemptId/defense/',
+      data: {'answers': answers},
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return MobileAttemptItem.fromJson(res.data ?? const {});
+  }
+
+  Future<MobileCompetencyItem> claimCompetency(
+    String institutionId, {
+    required String skillName,
+    String category = 'Engineering',
+    String claimedLevel = 'intermediate',
+  }) async {
+    await ensureCsrf();
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/competencies/',
+      data: {
+        'skill_name': skillName,
+        'category': category,
+        'claimed_level': claimedLevel,
+      },
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return MobileCompetencyItem.fromJson(res.data ?? const {});
+  }
+
+  Future<MobileCompetencyItem> appealCompetency(
+    String institutionId,
+    String competencyId,
+    String appealNotes,
+  ) async {
+    await ensureCsrf();
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/competencies/$competencyId/appeal/',
+      data: {'appeal_notes': appealNotes},
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return MobileCompetencyItem.fromJson(res.data ?? const {});
+  }
+
+  Future<List<MobileInterviewItem>> fetchInterviews(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/placements/interviews/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(MobileInterviewItem.fromJson)
+        .toList();
+  }
+
+  Future<List<MobileOfferItem>> fetchOffers(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/placements/offers/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(MobileOfferItem.fromJson)
+        .toList();
+  }
+
+  Future<MobileOfferItem> actionOffer(
+    String institutionId,
+    String offerId,
+    String action,
+  ) async {
+    await ensureCsrf();
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/placements/offers/$offerId/action/',
+      data: {'action': action},
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return MobileOfferItem.fromJson(res.data ?? const {});
+  }
+
+  Future<List<MobileNotificationItem>> fetchNotifications(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/notifications/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(MobileNotificationItem.fromJson)
+        .toList();
+  }
+
+  Future<MobileNotificationItem> markNotificationRead(
+    String institutionId,
+    String notificationId,
+  ) async {
+    await ensureCsrf();
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/notifications/$notificationId/read/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return MobileNotificationItem.fromJson(res.data ?? const {});
+  }
+
+  Future<MobileGitHubStatus> fetchGitHubStatus(String institutionId) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/integrations/github/status/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return MobileGitHubStatus.fromJson(res.data ?? const {});
+  }
+
+  Future<MobileBadgeCollection> fetchBadgeCollection(
+    String institutionId, {
+    String scope = 'core',
+    String? studentId,
+  }) async {
+    final params = <String, dynamic>{'scope': scope};
+    if (studentId != null && studentId.isNotEmpty) {
+      params['student_id'] = studentId;
+    }
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/badges/',
+      queryParameters: params,
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return MobileBadgeCollection.fromJson(res.data ?? const {});
   }
 }
 

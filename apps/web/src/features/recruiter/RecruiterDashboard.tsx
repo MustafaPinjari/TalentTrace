@@ -20,7 +20,6 @@ import {
   Panel,
   StatCard,
   StatusBadge,
-  UnimplementedCapabilityNotice,
 } from "@/components/shared/DashboardWidgets";
 import {
   Badge,
@@ -33,13 +32,22 @@ import {
   SearchField,
 } from "@/components/ui/Primitives";
 import { EvidenceRevisionsPanel } from "@/features/evidence/EvidenceVaultWorkspace";
+import { AchievementBadgesGallery } from "@/features/badges/AchievementBadgesGallery";
+import {
+  InterviewAndOfferPanel,
+  NotificationsPanel,
+} from "@/features/placement/Phase3SharedPanels";
 import { ApiClientError } from "@/lib/api-client";
 import { tenantService } from "@/services/talenttrace";
 import type {
+  BadgeCollectionResponse,
   DashboardOverviewResponse,
   DriveApplication,
   EvidenceArtifact,
+  InterviewRound,
+  NotificationItem,
   PlacementDrive,
+  PlacementOffer,
   SkillCompetency,
   StudentProfile,
 } from "@/types/domain";
@@ -61,6 +69,10 @@ export function RecruiterDashboard({
   const [competencies, setCompetencies] = useState<SkillCompetency[]>([]);
   const [drives, setDrives] = useState<PlacementDrive[]>([]);
   const [applications, setApplications] = useState<DriveApplication[]>([]);
+  const [interviews, setInterviews] = useState<InterviewRound[]>([]);
+  const [offers, setOffers] = useState<PlacementOffer[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [badgeCollection, setBadgeCollection] = useState<BadgeCollectionResponse | null>(null);
 
   const [companyName, setCompanyName] = useState("");
   const [roleTitle, setRoleTitle] = useState("");
@@ -86,20 +98,29 @@ export function RecruiterDashboard({
     setLoading(true);
     setError(null);
     try {
-      const [dash, studs, evs, comps, drvs, apps] = await Promise.all([
-        tenantService.getDashboard(instId),
-        tenantService.listStudents(instId),
-        tenantService.listEvidence(instId),
-        tenantService.listCompetencies(instId),
-        tenantService.listDrives(instId),
-        tenantService.listApplications(instId),
-      ]);
+      const [dash, studs, evs, comps, drvs, apps, ivRows, offerRows, notifRows, badgeRes] =
+        await Promise.all([
+          tenantService.getDashboard(instId),
+          tenantService.listStudents(instId),
+          tenantService.listEvidence(instId),
+          tenantService.listCompetencies(instId),
+          tenantService.listDrives(instId),
+          tenantService.listApplications(instId),
+          tenantService.listInterviews(instId).catch(() => []),
+          tenantService.listOffers(instId).catch(() => []),
+          tenantService.listNotifications(instId).catch(() => []),
+          tenantService.getBadgeCollection(instId, { scope: "all" }).catch(() => null),
+        ]);
       setOverview(dash);
       setStudents(studs);
       setEvidence(evs);
       setCompetencies(comps);
       setDrives(drvs);
       setApplications(apps);
+      setInterviews(ivRows);
+      setOffers(offerRows);
+      setNotifications(notifRows);
+      setBadgeCollection(badgeRes);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load recruiter workspace.");
     } finally {
@@ -519,27 +540,37 @@ export function RecruiterDashboard({
       ) : null}
 
       {activeTab === "interviews" ? (
-        <UnimplementedCapabilityNotice
-          title="Recruiter Interview Pipeline & Feedback"
-          status="DOCUMENTED_NOT_IMPLEMENTED"
-          description="Structured recruiter interview rounds and panel scorecards are specified in the placement workflow design."
-          dependencies={[
-            "InterviewRound and RecruiterFeedback backend models",
-            "TPO/Recruiter handoff state machine",
-          ]}
+        <InterviewAndOfferPanel
+          instId={instId}
+          role="recruiter"
+          applications={applications}
+          interviews={interviews}
+          offers={offers}
+          onRefresh={refresh}
+          onNotify={notify}
+          onFail={fail}
         />
       ) : null}
 
       {activeTab === "offers" ? (
-        <UnimplementedCapabilityNotice
-          title="Offer Management & Hiring Analytics"
-          status="PLANNED"
-          description="Compensation offer issuance, student acceptance tracking, and recruiter funnel analytics are planned for future delivery."
-          dependencies={[
-            "Offer letter issuance & e-sign tracking model",
-            "Institution-level placement outcomes policy",
-          ]}
-        />
+        <div className="space-y-6">
+          <InterviewAndOfferPanel
+            instId={instId}
+            role="recruiter"
+            applications={applications}
+            interviews={interviews}
+            offers={offers}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
+          <NotificationsPanel
+            instId={instId}
+            notifications={notifications}
+            onRefresh={refresh}
+            onFail={fail}
+          />
+        </div>
       ) : null}
 
       <Drawer
@@ -600,6 +631,27 @@ export function RecruiterDashboard({
                     </StatusBadge>
                   ))}
               </div>
+            </div>
+
+            <div className="rounded-xl border border-[#e2dfd7] bg-white p-4">
+              <AchievementBadgesGallery
+                instId={instId}
+                role="recruiter"
+                compactDossierOnly
+                collection={
+                  badgeCollection
+                    ? {
+                        ...badgeCollection,
+                        earned: badgeCollection.earned.filter(
+                          (aw) => aw.student_id === dossierStudent.id,
+                        ),
+                      }
+                    : null
+                }
+                onRefresh={refresh}
+                onNotify={notify}
+                onFail={fail}
+              />
             </div>
           </div>
         ) : null}

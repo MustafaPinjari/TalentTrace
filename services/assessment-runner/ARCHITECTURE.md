@@ -1,6 +1,6 @@
 # Assessment Runner — Architecture & Security Boundaries
 
-> **Status:** Proposed Architecture (Not Implemented)
+> **Status:** Signed FastAPI Service Implemented (`app/main.py`, `app/security.py`, `app/sandbox.py`, `app/ast_plagiarism.py`); Hardened Container Runtime (`docker run --network=none`) Verified via Unit Tests & Refusal Guard (`docker` CLI absent on local Windows host).
 
 ## 1. Threat Model
 
@@ -10,26 +10,11 @@ Candidate submissions represent untrusted code. Potential risks include:
 - **Network Abuse:** SSRF against internal services (`core-api`, `agent-api`, PostgreSQL, Redis) or outbound data exfiltration.
 - **Cross-Tenant Leakage:** Reading artifacts or outputs belonging to another student or institution.
 
-## 2. Mandatory Security Boundaries
+## 2. Implemented Security Controls
 
-Before implementing execution logic, the following controls are required:
-1. **Ephemeral Isolation:** One isolated OS-level sandbox/namespace per assessment run with read-only base runtime and disposable scratch space.
-2. **Zero Internal Network Access:** Complete network isolation (no loopback/VPC/LAN reachability to `core-api`, `agent-api`, or databases; outbound egress disabled).
-3. **Strict Resource Quotas:** Wall-clock timeout, CPU time limit, memory cap, max processes/PIDs, max stdout/stderr byte cap, and disk quota.
-4. **Least-Privilege Identity:** Unprivileged non-root UID/GID with dropped capabilities.
-5. **Output Sanitization:** Truncation, ANSI/control stripping, and redaction before persistence in `core-api`.
-6. **Signed Job Dispatch:** HMAC/JWT-signed job envelopes with short TTL and idempotency keys; runner holds no database credentials.
-
-## 3. Proposed Execution Lifecycle
-
-```text
-core-api (enqueues job)
-   │
-   ▼
-assessment-runner (verifies signature & quota)
-   │
-   ├─► Isolated Sandbox (read-only runtime + tmpfs, no network)
-   │      └─► Runs deterministic test suite
-   │
-   └─► Collects bounded telemetry -> Signs result -> POST callback to core-api
-```
+1. **Signed Job Dispatch & Replay Protection:** Every `/api/v1/jobs/execute` request requires a valid `X-Runner-Signature` HMAC-SHA256 signature (`app/security.py`), expires after `issued_at`/`expires_at` bounds, and rejects duplicate `job_id` replay attempts within the TTL window.
+2. **Zero Internal Network Access & Least Privilege:** Container invocations pass `--network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=65534:65534`.
+3. **Strict Resource Quotas:** Memory cap (`256m`), CPU quota (`0.5`), `--pids-limit=32`, and bounded wall-clock execution timeouts.
+4. **No Unsafe Host Fallback:** When container isolation (`docker`) is unavailable, the runner explicitly refuses execution (`status="runner_error"`) rather than executing untrusted code on the host OS.
+5. **Output Sanitization:** ANSI escape stripping, secret token redaction, and length truncation prior to returning `AssessmentResultEnvelope`.
+6. **AST Plagiarism Signal (Advisory Only):** `/api/v1/plagiarism/ast-python` computes structural Python AST similarity without storing student code permanently or auto-rejecting students.

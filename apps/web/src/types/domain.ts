@@ -258,9 +258,116 @@ export interface SkillCompetency {
   ai_confidence_score?: number;
   verified_level: string;
   confidence_score: number;
-  verification_state: "claimed" | "ai_inferred" | "assessed" | "verified" | "gap";
+  verification_state:
+    | "claimed"
+    | "ai_inferred"
+    | "assessment_pending"
+    | "assessed"
+    | "pending_human_approval"
+    | "verified"
+    | "failed"
+    | "expired"
+    | "rejected"
+    | "reassessment_required"
+    | "gap";
   evidence_count: number;
   learning_recommendation: string;
+  last_assessment_attempt?: string | null;
+  reassessment_count?: number;
+  verified_at?: string | null;
+  expires_at?: string | null;
+  rejection_reason?: string;
+  appeal_status?: "none" | "requested" | "under_review" | "resolved";
+  appeal_notes?: string;
+}
+
+export interface QuestionBankItem {
+  id: string;
+  institution: string;
+  taxonomy_item: string | null;
+  skill_name: string;
+  subskill: string;
+  difficulty: "beginner" | "intermediate" | "advanced";
+  question_type:
+    | "conceptual"
+    | "debugging"
+    | "coding"
+    | "sql_orm"
+    | "api_design"
+    | "security"
+    | "practical";
+  title: string;
+  prompt_template: string;
+  parameter_pool: Record<string, unknown>;
+  starter_code: string;
+  expected_outcomes: string[];
+  evaluation_rubric: string[];
+  hidden_test_suite?: Record<string, unknown>;
+  runtime: string;
+  time_limit_seconds: number;
+  max_marks: number;
+  weight: string;
+  version: number;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface AssessmentAssignment {
+  id: string;
+  institution: string;
+  student: string;
+  student_name: string;
+  enrollment_number: string;
+  competency: string | null;
+  evidence_artifact: string | null;
+  assessment: string | null;
+  assessment_title: string;
+  target_skill: string;
+  difficulty: string;
+  question_count: number;
+  time_limit_seconds: number;
+  max_attempts: number;
+  attempts_used: number;
+  trigger_reason: string;
+  status: "pending" | "in_progress" | "completed" | "expired";
+  due_at: string | null;
+  created_at: string;
+}
+
+export interface RandomizedQuestionSnapshot {
+  id: string;
+  source: string;
+  version: number;
+  title: string;
+  subskill: string;
+  question_type: string;
+  difficulty: string;
+  prompt: string;
+  starter_code: string;
+  evaluation_rubric: string[];
+  time_limit_seconds: number;
+  max_marks: number;
+  weight: number;
+}
+
+export interface CodeDefenseQuestion {
+  id: string;
+  code_reference: string;
+  focus_concept: string;
+  question: string;
+}
+
+export interface CompetencyHistoryRecord {
+  id: string;
+  competency: string;
+  skill_name: string;
+  actor_email: string;
+  actor_type: string;
+  previous_state: string;
+  new_state: string;
+  confidence_score: number;
+  rationale: string;
+  created_at: string;
 }
 
 export interface SkillGapResult {
@@ -296,16 +403,140 @@ export interface PracticalAssessment {
 
 export interface AssessmentAttempt {
   id: string;
+  assignment?: string | null;
   assessment: string;
   assessment_title: string;
   target_skill: string;
   student_name: string;
   enrollment_number: string;
+  attempt_number?: number;
+  config_version?: string;
+  question_snapshot?: RandomizedQuestionSnapshot[];
+  time_limit_seconds?: number;
+  started_at?: string | null;
+  expires_at?: string | null;
   submission_url: string;
   submission_notes: string;
+  submitted_code?: string;
+  submitted_answers?: Record<string, unknown>;
+  submission_sha256?: string;
+  execution_mode?: string;
+  deterministic_score?: number;
+  weighted_breakdown?: Record<string, unknown>;
+  runner_result?: Record<string, unknown>;
+  plagiarism_score?: number;
+  plagiarism_details?: Record<string, unknown>;
+  integrity_telemetry?: Record<string, unknown>;
+  integrity_flags?: string[];
+  integrity_status?: "clean" | "advisory_flag" | "human_reviewed" | "cleared";
+  code_defense_questions?: CodeDefenseQuestion[];
+  code_defense_answers?: Array<{ question_id: string; answer: string }>;
+  code_defense_evaluation?: {
+    overall_score?: number;
+    recommendation?: string;
+    summary?: string;
+    inference_mode?: string;
+  };
   score: number;
   status: "assigned" | "submitted" | "passed" | "needs_work";
   evaluator_notes: string;
+}
+
+export interface InterviewRound {
+  id: string;
+  application: string;
+  drive: string;
+  company_name: string;
+  role_title: string;
+  student: string;
+  student_name: string;
+  enrollment_number: string;
+  round_number: number;
+  stage: "technical" | "system_design" | "behavioral" | "hr";
+  status: "scheduled" | "rescheduled" | "completed" | "cancelled";
+  scheduled_at: string;
+  duration_minutes: number;
+  location_or_link: string;
+  interviewer_name: string;
+  interviewer_email: string;
+  notes: string;
+  technical_score: number | null;
+  recommendation: "pending" | "strong_yes" | "yes" | "hold" | "no";
+  feedback: string;
+}
+
+export interface PlacementOffer {
+  id: string;
+  application: string;
+  drive: string;
+  company_name: string;
+  student: string;
+  student_name: string;
+  enrollment_number: string;
+  role_title: string;
+  compensation_lpa: string;
+  compensation_details: string;
+  joining_date: string | null;
+  status: "draft" | "pending_approval" | "released" | "accepted" | "rejected" | "withdrawn";
+  decision_notes: string;
+  responded_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  category: string;
+  title: string;
+  body: string;
+  entity_type: string;
+  entity_id: string;
+  is_read: boolean;
+  email_status: string;
+  created_at: string;
+}
+
+export interface GitHubStatusResponse {
+  oauth_configured: boolean;
+  connection: {
+    id: string;
+    github_login: string;
+    scope: string;
+    is_active: boolean;
+    connected_at: string;
+  } | null;
+  repositories: Array<{
+    id: string;
+    repo_full_name: string;
+    repo_url: string;
+    primary_language: string;
+    commit_count: number;
+    author_commit_count: number;
+    detected_signals: string[];
+    advisory_notes: string;
+    synced_at: string;
+  }>;
+}
+
+export interface OpsStatusResponse {
+  counts: Record<string, number>;
+  redis_queue: { configured: boolean; reachable: boolean; mode: string };
+  runner: { reachable: boolean; body?: Record<string, unknown> };
+  jobs: Array<{
+    id: string;
+    job_type: string;
+    status: string;
+    attempts: number;
+    max_attempts: number;
+    error_message: string;
+    created_at: string;
+  }>;
+}
+
+export interface InstitutionalReportResponse {
+  report_type: string;
+  summary: Record<string, unknown>;
+  headers: string[];
+  rows: Array<Array<string | number>>;
 }
 
 export interface PlacementDrive {
@@ -369,4 +600,72 @@ export interface AuditLedgerResponse {
   chain_valid: boolean;
   event_count: number;
   events: AuditEventRecord[];
+}
+
+export type BadgeGroup = "technical" | "achievement" | "milestone";
+export type BadgeRarity = "common" | "rare" | "epic" | "legendary";
+
+export interface BadgeDefinitionRecord {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  category: string;
+  badge_group: BadgeGroup;
+  image_path: string;
+  mobile_asset: string;
+  source_filename: string;
+  unlock_criteria: string;
+  rarity: BadgeRarity;
+  verification_requirement: string;
+  target_skill: string;
+  rule_type: string;
+  threshold: Record<string, unknown>;
+  is_core_22: boolean;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface StudentBadgeAwardRecord {
+  id: string;
+  badge: string;
+  badge_slug: string;
+  badge_name: string;
+  description: string;
+  category: string;
+  badge_group: BadgeGroup;
+  image_path: string;
+  mobile_asset: string;
+  rarity: BadgeRarity;
+  unlock_criteria: string;
+  verification_requirement: string;
+  target_skill: string;
+  is_core_22: boolean;
+  student_id: string;
+  student_name: string;
+  enrollment_number: string;
+  status: "earned" | "revoked";
+  competency: string | null;
+  assessment_attempt: string | null;
+  evidence: string | null;
+  verification_code: string;
+  award_reason: string;
+  earned_at: string;
+  revoked_at: string | null;
+  revocation_reason: string;
+}
+
+export interface LockedBadgeProgressRecord {
+  definition: BadgeDefinitionRecord;
+  progress_percent: number;
+  progress_detail: string;
+}
+
+export interface BadgeCollectionResponse {
+  student: { id: string; full_name: string; enrollment_number: string } | null;
+  earned: StudentBadgeAwardRecord[];
+  locked: LockedBadgeProgressRecord[];
+  recent_earned: StudentBadgeAwardRecord[];
+  revoked: StudentBadgeAwardRecord[];
+  summary: Record<string, number>;
 }

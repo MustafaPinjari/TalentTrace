@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from django.db.models import Q
 
-from assessments.models import AssessmentAttempt, PracticalAssessment
+from assessments.models import AssessmentAssignment, AssessmentAttempt, PracticalAssessment, QuestionBankItem
 from audit.models import AuditEvent
 from competencies.models import SkillCompetency
 from evidence.models import EvidenceArtifact
-from placements.models import DriveApplication, PlacementDrive
+from integrations.models import GitHubConnection
+from notifications.models import Notification
+from ops.models import BackgroundJob
+from placements.models import DriveApplication, InterviewRound, PlacementDrive, PlacementOffer
 from students.models import StudentProfile
 
 from .models import InstitutionMembership, MembershipRole
@@ -87,6 +90,33 @@ def _student_dashboard_data(membership: InstitutionMembership) -> dict:
             "assessment_passed": att_qs.filter(
                 status=AssessmentAttempt.Status.PASSED
             ).count(),
+            "pending_assignments": AssessmentAssignment.objects.filter(
+                institution_id=membership.institution_id,
+                student=student,
+                status__in=[
+                    AssessmentAssignment.Status.PENDING,
+                    AssessmentAssignment.Status.IN_PROGRESS,
+                ],
+            ).count(),
+            "interviews_scheduled": InterviewRound.objects.filter(
+                institution_id=membership.institution_id,
+                student=student,
+            ).count(),
+            "offers_released": PlacementOffer.objects.filter(
+                institution_id=membership.institution_id,
+                student=student,
+                status__in=[PlacementOffer.Status.RELEASED, PlacementOffer.Status.ACCEPTED],
+            ).count(),
+            "unread_notifications": Notification.objects.filter(
+                institution_id=membership.institution_id,
+                recipient_id=membership.user_id,
+                is_read=False,
+            ).count(),
+            "github_connected": GitHubConnection.objects.filter(
+                institution_id=membership.institution_id,
+                student=student,
+                is_active=True,
+            ).exists(),
             "open_drives": PlacementDrive.objects.filter(
                 institution_id=membership.institution_id,
                 status=PlacementDrive.Status.OPEN,
@@ -97,8 +127,9 @@ def _student_dashboard_data(membership: InstitutionMembership) -> dict:
             ).count(),
         },
         "module_statuses": [
-            {"key": "notifications", "label": "Notifications Feed", "status": "PLANNED"},
-            {"key": "education_records", "label": "Transcript & Education Verification", "status": "PLANNED"},
+            {"key": "randomized_assessments", "label": "Randomized Assessments & Code Defense", "status": "IMPLEMENTED_AND_TESTED"},
+            {"key": "notifications", "label": "In-App Notifications Feed", "status": "IMPLEMENTED_AND_TESTED"},
+            {"key": "github_oauth", "label": "GitHub OAuth Repo Verification", "status": "IMPLEMENTED_NOT_FULLY_VERIFIED"},
             {"key": "settings", "label": "MFA & Account Security Settings", "status": "PLANNED"},
         ],
     }
@@ -135,6 +166,15 @@ def _tpo_dashboard_data(membership: InstitutionMembership) -> dict:
                 institution_id=inst_id,
                 status=AssessmentAttempt.Status.SUBMITTED,
             ).count(),
+            "flagged_integrity_attempts": AssessmentAttempt.objects.filter(
+                institution_id=inst_id,
+                integrity_status="advisory_flag",
+            ).count(),
+            "question_bank_items": QuestionBankItem.objects.filter(
+                institution_id=inst_id, is_active=True
+            ).count(),
+            "interviews_total": InterviewRound.objects.filter(institution_id=inst_id).count(),
+            "offers_total": PlacementOffer.objects.filter(institution_id=inst_id).count(),
             "open_drives": PlacementDrive.objects.filter(
                 institution_id=inst_id, status=PlacementDrive.Status.OPEN
             ).count(),
@@ -150,10 +190,10 @@ def _tpo_dashboard_data(membership: InstitutionMembership) -> dict:
             "audit_chain_valid": chain_valid,
         },
         "module_statuses": [
-            {"key": "interviews", "label": "Interview Scheduling & Panels", "status": "DOCUMENTED_NOT_IMPLEMENTED"},
-            {"key": "offers", "label": "Placement Outcomes & Offer Letters", "status": "PLANNED"},
-            {"key": "reports", "label": "Institutional Placement Reports Export", "status": "PLANNED"},
-            {"key": "notifications", "label": "Officer Notifications", "status": "PLANNED"},
+            {"key": "interviews", "label": "Interview Scheduling & Panels", "status": "IMPLEMENTED_AND_TESTED"},
+            {"key": "offers", "label": "Offer Approval & Release Workflow", "status": "IMPLEMENTED_AND_TESTED"},
+            {"key": "reports", "label": "Institutional Placement Reports Export", "status": "IMPLEMENTED_AND_TESTED"},
+            {"key": "notifications", "label": "Officer Notifications", "status": "IMPLEMENTED_AND_TESTED"},
         ],
     }
 
@@ -193,12 +233,26 @@ def _recruiter_dashboard_data(membership: InstitutionMembership) -> dict:
                 | Q(drive__created_by_id=membership.user_id)
             )
             .count(),
+            "interviews_scheduled": InterviewRound.objects.filter(
+                institution_id=inst_id,
+                student__is_recruiter_visible=True,
+                application__human_decision=DriveApplication.HumanDecision.APPROVED,
+            )
+            .filter(
+                Q(drive__is_recruiter_visible=True)
+                | Q(drive__created_by_id=membership.user_id)
+            )
+            .count(),
+            "offers_issued": PlacementOffer.objects.filter(
+                institution_id=inst_id,
+                offered_by_id=membership.user_id,
+            ).count(),
         },
         "module_statuses": [
+            {"key": "interview_pipeline", "label": "Interview Pipeline & Feedback", "status": "IMPLEMENTED_AND_TESTED"},
+            {"key": "offer_management", "label": "Offer Management", "status": "IMPLEMENTED_AND_TESTED"},
             {"key": "company_profile", "label": "Recruiter Company Profile", "status": "PLANNED"},
-            {"key": "interview_pipeline", "label": "Interview Pipeline & Feedback", "status": "DOCUMENTED_NOT_IMPLEMENTED"},
-            {"key": "offer_management", "label": "Offer Management", "status": "PLANNED"},
-            {"key": "hiring_analytics", "label": "Recruiter Hiring Analytics", "status": "PLANNED"},
+            {"key": "hiring_analytics", "label": "Recruiter Hiring Analytics", "status": "IMPLEMENTED_NOT_FULLY_VERIFIED"},
         ],
     }
 
@@ -227,13 +281,20 @@ def _admin_dashboard_data(membership: InstitutionMembership) -> dict:
                 institution_id=inst_id,
                 verification_status=EvidenceArtifact.VerificationStatus.VERIFIED,
             ).count(),
+            "question_bank_items": QuestionBankItem.objects.filter(
+                institution_id=inst_id, is_active=True
+            ).count(),
+            "jobs_dead_letter": BackgroundJob.objects.filter(
+                institution_id=inst_id, status=BackgroundJob.Status.DEAD_LETTER
+            ).count(),
             "audit_event_count": event_count,
             "audit_chain_valid": chain_valid,
         },
         "module_statuses": [
-            {"key": "departments", "label": "Branches & Departments Management", "status": "PLANNED"},
-            {"key": "ai_governance", "label": "AI Governance Policy Controls", "status": "SCAFFOLDED"},
-            {"key": "compliance_exports", "label": "Compliance & Regulatory Exports", "status": "PLANNED"},
+            {"key": "departments", "label": "Branches & Departments Management", "status": "IMPLEMENTED_AND_TESTED"},
+            {"key": "question_bank", "label": "Question Bank & Taxonomy Governance", "status": "IMPLEMENTED_AND_TESTED"},
+            {"key": "ops_monitoring", "label": "Queue & Service Operations Monitor", "status": "IMPLEMENTED_AND_TESTED"},
+            {"key": "compliance_exports", "label": "Institutional CSV & XLSX Exports", "status": "IMPLEMENTED_AND_TESTED"},
             {"key": "subscription", "label": "Institutional Subscription & Billing", "status": "PLANNED"},
         ],
     }

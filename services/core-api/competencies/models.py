@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import uuid
 
 from django.conf import settings
@@ -48,9 +50,21 @@ class SkillCompetency(TenantScopedModel):
     class VerificationState(models.TextChoices):
         CLAIMED = "claimed", "Student Claimed"
         AI_INFERRED = "ai_inferred", "AI Inferred (Advisory)"
+        ASSESSMENT_PENDING = "assessment_pending", "Assessment Pending"
         ASSESSED = "assessed", "Assessed"
+        PENDING_HUMAN_APPROVAL = "pending_human_approval", "Pending Human Approval"
         VERIFIED = "verified", "Human Verified"
+        FAILED = "failed", "Failed Verification"
+        EXPIRED = "expired", "Verification Expired"
+        REJECTED = "rejected", "Rejected"
+        REASSESSMENT_REQUIRED = "reassessment_required", "Reassessment Required"
         GAP = "gap", "Identified Gap"
+
+    class AppealStatus(models.TextChoices):
+        NONE = "none", "No Appeal"
+        REQUESTED = "requested", "Appeal / Reassessment Requested"
+        UNDER_REVIEW = "under_review", "Under Officer Review"
+        RESOLVED = "resolved", "Resolved"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(
@@ -108,8 +122,116 @@ class SkillCompetency(TenantScopedModel):
         on_delete=models.SET_NULL,
         related_name="verified_skill_competencies",
     )
+    last_assessment_attempt = models.ForeignKey(
+        "assessments.AssessmentAttempt",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="competency_outcomes",
+    )
+    reassessment_count = models.PositiveSmallIntegerField(default=0)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(blank=True)
+    appeal_status = models.CharField(
+        max_length=24,
+        choices=AppealStatus.choices,
+        default=AppealStatus.NONE,
+    )
+    appeal_notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    # Authoritative lifecycle transition map; certificates or AI alone can never reach VERIFIED.
+    ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
+        VerificationState.CLAIMED: frozenset(
+            {
+                VerificationState.AI_INFERRED,
+                VerificationState.ASSESSMENT_PENDING,
+                VerificationState.ASSESSED,
+                VerificationState.REJECTED,
+                VerificationState.GAP,
+            }
+        ),
+        VerificationState.AI_INFERRED: frozenset(
+            {
+                VerificationState.ASSESSMENT_PENDING,
+                VerificationState.ASSESSED,
+                VerificationState.PENDING_HUMAN_APPROVAL,
+                VerificationState.REJECTED,
+                VerificationState.GAP,
+            }
+        ),
+        VerificationState.ASSESSMENT_PENDING: frozenset(
+            {
+                VerificationState.ASSESSED,
+                VerificationState.FAILED,
+                VerificationState.PENDING_HUMAN_APPROVAL,
+                VerificationState.REASSESSMENT_REQUIRED,
+                VerificationState.EXPIRED,
+            }
+        ),
+        VerificationState.ASSESSED: frozenset(
+            {
+                VerificationState.PENDING_HUMAN_APPROVAL,
+                VerificationState.VERIFIED,
+                VerificationState.FAILED,
+                VerificationState.REJECTED,
+                VerificationState.REASSESSMENT_REQUIRED,
+            }
+        ),
+        VerificationState.PENDING_HUMAN_APPROVAL: frozenset(
+            {
+                VerificationState.VERIFIED,
+                VerificationState.REJECTED,
+                VerificationState.REASSESSMENT_REQUIRED,
+                VerificationState.FAILED,
+            }
+        ),
+        VerificationState.VERIFIED: frozenset(
+            {
+                VerificationState.EXPIRED,
+                VerificationState.REASSESSMENT_REQUIRED,
+                VerificationState.REJECTED,
+            }
+        ),
+        VerificationState.FAILED: frozenset(
+            {
+                VerificationState.REASSESSMENT_REQUIRED,
+                VerificationState.ASSESSMENT_PENDING,
+                VerificationState.PENDING_HUMAN_APPROVAL,
+                VerificationState.VERIFIED,
+                VerificationState.REJECTED,
+            }
+        ),
+        VerificationState.REJECTED: frozenset(
+            {
+                VerificationState.REASSESSMENT_REQUIRED,
+                VerificationState.ASSESSMENT_PENDING,
+                VerificationState.PENDING_HUMAN_APPROVAL,
+            }
+        ),
+        VerificationState.EXPIRED: frozenset(
+            {
+                VerificationState.REASSESSMENT_REQUIRED,
+                VerificationState.ASSESSMENT_PENDING,
+            }
+        ),
+        VerificationState.REASSESSMENT_REQUIRED: frozenset(
+            {
+                VerificationState.ASSESSMENT_PENDING,
+                VerificationState.ASSESSED,
+                VerificationState.PENDING_HUMAN_APPROVAL,
+            }
+        ),
+        VerificationState.GAP: frozenset(
+            {
+                VerificationState.CLAIMED,
+                VerificationState.ASSESSMENT_PENDING,
+                VerificationState.AI_INFERRED,
+            }
+        ),
+    }
 
     class Meta:
         db_table = "competencies_skill_competency"
@@ -143,6 +265,46 @@ class SkillCompetency(TenantScopedModel):
     @property
     def is_recruiter_visible(self) -> bool:
         return self.student.is_recruiter_visible
+
+    def transition_to(
+        self,
+        new_state: str,
+        *,
+        actor=None,
+        actor_type: str = "system",
+        rationale: str = "",
+        confidence_score: int | None = None,
+        evidence_ids: list[str] | None = None,
+    ) -> CompetencyHistory | None:
+        """Validates controlled lifecycle transitions and records immutable provenance history."""
+        if new_state == self.verification_state:
+            return None
+        allowed = self.ALLOWED_TRANSITIONS.get(self.verification_state, frozenset())
+        if new_state not in allowed:
+            raise ValidationError(
+                f"Invalid competency transition: '{self.verification_state}' -> '{new_state}'."
+            )
+        if new_state == self.VerificationState.VERIFIED and actor_type in {"agent", "certificate"}:
+            raise ValidationError(
+                "Certificates and AI inferences cannot automatically mark a competency verified."
+            )
+        prev = self.verification_state
+        self.verification_state = new_state
+        if confidence_score is not None:
+            self.confidence_score = max(0, min(100, int(confidence_score)))
+        self.save()
+        return CompetencyHistory.objects.create(
+            institution=self.institution,
+            user=self.user,
+            competency=self,
+            actor=actor,
+            actor_type=actor_type,
+            previous_state=prev,
+            new_state=new_state,
+            confidence_score=self.confidence_score,
+            rationale=rationale,
+            evidence_ids=evidence_ids or [],
+        )
 
     def __str__(self) -> str:
         return f"{self.student.enrollment_number} · {self.skill_name} ({self.verification_state})"

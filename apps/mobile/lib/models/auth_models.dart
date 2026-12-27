@@ -281,3 +281,183 @@ class MobileApplicationItem {
     );
   }
 }
+
+class MobileAssignmentItem {
+  const MobileAssignmentItem({
+    required this.id,
+    required this.targetSkill,
+    required this.difficulty,
+    required this.status,
+    required this.attemptsUsed,
+    required this.maxAttempts,
+    required this.timeLimitSeconds,
+  });
+
+  final String id;
+  final String targetSkill;
+  final String difficulty;
+  final String status;
+  final int attemptsUsed;
+  final int maxAttempts;
+  final int timeLimitSeconds;
+
+  factory MobileAssignmentItem.fromJson(Map<String, dynamic> json) {
+    return MobileAssignmentItem(
+      id: (json['id'] ?? '').toString(),
+      targetSkill: (json['target_skill'] ?? '').toString(),
+      difficulty: (json['difficulty'] ?? 'intermediate').toString(),
+      status: (json['status'] ?? 'pending').toString(),
+      attemptsUsed: int.tryParse((json['attempts_used'] ?? '0').toString()) ?? 0,
+      maxAttempts: int.tryParse((json['max_attempts'] ?? '3').toString()) ?? 3,
+      timeLimitSeconds: int.tryParse((json['time_limit_seconds'] ?? '900').toString()) ?? 900,
+    );
+  }
+}
+
+class MobileAttemptItem {
+  const MobileAttemptItem({
+    required this.id,
+    required this.assessmentTitle,
+    required this.status,
+    required this.score,
+    required this.deterministicScore,
+    required this.plagiarismScore,
+    required this.integrityStatus,
+    required this.questionSnapshot,
+    required this.codeDefenseQuestions,
+  });
+
+  final String id;
+  final String assessmentTitle;
+  final String status;
+  final int score;
+  final int deterministicScore;
+  final int plagiarismScore;
+  final String integrityStatus;
+  final List<Map<String, dynamic>> questionSnapshot;
+  final List<Map<String, dynamic>> codeDefenseQuestions;
+
+  factory MobileAttemptItem.fromJson(Map<String, dynamic> json) {
+    return MobileAttemptItem(
+      id: (json['id'] ?? '').toString(),
+      assessmentTitle: (json['assessment_title'] ?? '').toString(),
+      status: (json['status'] ?? 'assigned').toString(),
+      score: int.tryParse((json['score'] ?? '0').toString()) ?? 0,
+      deterministicScore: int.tryParse((json['deterministic_score'] ?? '0').toString()) ?? 0,
+      plagiarismScore: int.tryParse((json['plagiarism_score'] ?? '0').toString()) ?? 0,
+      integrityStatus: (json['integrity_status'] ?? 'clean').toString(),
+      questionSnapshot: ((json['question_snapshot'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList(),
+      codeDefenseQuestions: ((json['code_defense_questions'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList(),
+    );
+  }
+}
+
+class MobileInterviewItem {
+  const MobileInterviewItem({
+    required this.id,
+    required this.driveTitle,
+    required this.stage,
+    required this.scheduledAt,
+    required this.interviewerName,
+    required this.status,
+    required this.recommendation,
+  });
+
+  final String id;
+  final String driveTitle;
+  final String stage;
+  final String scheduledAt;
+  final String interviewerName;
+  final String status;
+  final String recommendation;
+
+  factory MobileInterviewItem.fromJson(Map<String, dynamic> json) {
+    return MobileInterviewItem(
+      id: (json['id'] ?? '').toString(),
+      driveTitle: (json['drive_title'] ?? '').toString(),
+      stage: (json['stage'] ?? 'technical').toString(),
+      scheduledAt: (json['scheduled_at'] ?? '').toString(),
+      interviewerName: (json['interviewer_name'] ?? '').toString(),
+      status: (json['status'] ?? 'scheduled').toString(),
+      recommendation: (json['recommendation'] ?? 'pending').toString(),
+    );
+  }
+}
+
+class MobileOfferItem {
+  const MobileOfferItem({
+    required this.id,
+    required this.companyName,
+    required this.roleTitle,
+    required this.compensationLpa,
+    required this.status,
+  });
+
+  final String id;
+  final String companyName;
+  final String roleTitle;
+  final String compensationLpa;
+  final String status;
+
+  factory MobileOfferItem.fromJson(Map<String, dynamic> json) {
+    return MobileOfferItem(
+      id: (json['id'] ?? '').toString(),
+      companyName: (json['company_name'] ?? '').toString(),
+      roleTitle: (json['role_title'] ?? '').toString(),
+      compensationLpa: (json['compensation_lpa'] ?? '').toString(),
+      status: (json['status'] ?? 'draft').toString(),
+    );
+  }
+}
+
+class MobileNotificationItem {
+  const MobileNotificationItem({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.category,
+    required this.isRead,
+  });
+
+  final String id;
+  final String title;
+  final String body;
+  final String category;
+  final bool isRead;
+
+  factory MobileNotificationItem.fromJson(Map<String, dynamic> json) {
+    return MobileNotificationItem(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      body: (json['body'] ?? '').toString(),
+      category: (json['category'] ?? 'general').toString(),
+      isRead: json['is_read'] == true,
+    );
+  }
+}
+
+class MobileGitHubStatus {
+  const MobileGitHubStatus({
+    required this.oauthConfigured,
+    required this.username,
+    required this.repositoriesCount,
+  });
+
+  final bool oauthConfigured;
+  final String username;
+  final int repositoriesCount;
+
+  factory MobileGitHubStatus.fromJson(Map<String, dynamic> json) {
+    final conn = json['connection'];
+    final repos = (json['repositories'] as List<dynamic>?) ?? const [];
+    return MobileGitHubStatus(
+      oauthConfigured: json['oauth_configured'] == true,
+      username: conn is Map<String, dynamic> ? (conn['github_username'] ?? '').toString() : '',
+      repositoriesCount: repos.length,
+    );
+  }
+}

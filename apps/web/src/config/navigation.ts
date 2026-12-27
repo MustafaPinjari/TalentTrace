@@ -47,7 +47,7 @@ export const ROLE_SIDEBAR_ITEMS: Record<MembershipRole, RoleNavItem[]> = {
     { key: "learning", label: "Skill Gap & Learning", status: "LIVE", requiredPermission: "competency.skill_gap" },
     { key: "assessments", label: "Assessments", status: "LIVE", requiredPermission: "assessment.view" },
     { key: "opportunities", label: "Opportunities & Tracker", status: "LIVE", requiredPermission: "placement.drive.view" },
-    { key: "notifications", label: "Notifications", status: "PLANNED" },
+    { key: "notifications", label: "Notifications", status: "LIVE", requiredPermission: "notification.view" },
     { key: "settings", label: "Security Settings", status: "PLANNED" },
   ],
   tp_officer: [
@@ -58,16 +58,16 @@ export const ROLE_SIDEBAR_ITEMS: Record<MembershipRole, RoleNavItem[]> = {
     { key: "assessments", label: "Assessment Reviews", status: "LIVE", requiredPermission: "assessment.attempt.review" },
     { key: "drives", label: "Placement Drives", status: "LIVE", requiredPermission: "placement.drive.manage" },
     { key: "shortlisting", label: "Eligibility & Decisions", status: "LIVE", requiredPermission: "placement.application.review" },
-    { key: "interviews", label: "Interviews & Outcomes", status: "DOCUMENTED_NOT_IMPLEMENTED" },
-    { key: "reports", label: "Reports & Notifications", status: "PLANNED" },
+    { key: "interviews", label: "Interviews & Outcomes", status: "LIVE", requiredPermission: "placement.interview.view" },
+    { key: "reports", label: "Reports & Notifications", status: "LIVE", requiredPermission: "report.view" },
   ],
   recruiter: [
     { key: "overview", label: "Overview", status: "LIVE", requiredPermission: "dashboard.view" },
     { key: "jobs", label: "Job Management", status: "LIVE", requiredPermission: "recruiter.job.manage" },
     { key: "candidates", label: "Candidate Discovery", status: "LIVE", requiredPermission: "recruiter.candidate.view" },
     { key: "shortlist", label: "Approved Shortlist", status: "LIVE", requiredPermission: "placement.application.view" },
-    { key: "interviews", label: "Interview Pipeline", status: "DOCUMENTED_NOT_IMPLEMENTED" },
-    { key: "offers", label: "Offers & Analytics", status: "PLANNED" },
+    { key: "interviews", label: "Interview Pipeline", status: "LIVE", requiredPermission: "placement.interview.view" },
+    { key: "offers", label: "Offers & Analytics", status: "LIVE", requiredPermission: "placement.offer.view" },
   ],
   university_admin: [
     { key: "overview", label: "Overview", status: "LIVE", requiredPermission: "dashboard.view" },
@@ -76,6 +76,6 @@ export const ROLE_SIDEBAR_ITEMS: Record<MembershipRole, RoleNavItem[]> = {
     { key: "rbac", label: "RBAC Policy Matrix", status: "LIVE", requiredPermission: "institution.settings.view" },
     { key: "governance", label: "Placement Governance", status: "LIVE", requiredPermission: "placement.drive.view" },
     { key: "audit", label: "Audit Centre", status: "LIVE", requiredPermission: "audit.view" },
-    { key: "compliance", label: "Compliance & Plans", status: "PLANNED" },
+    { key: "compliance", label: "Compliance & Plans", status: "LIVE", requiredPermission: "report.view" },
   ],
 };

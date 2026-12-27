@@ -14,6 +14,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 
+from assessments.views import AssessmentRunnerCallbackView
+from ops.views import ReadinessCheckView
+
+
 class HealthResponseSerializer(serializers.Serializer):
     status = serializers.CharField()
     service = serializers.CharField()
@@ -30,6 +34,8 @@ class HealthCheckView(APIView):
 urlpatterns = [
     *( [path("admin/", admin.site.urls)] if getattr(settings, "DJANGO_ENABLE_ADMIN", False) else [] ),
     path("api/v1/health/", HealthCheckView.as_view(), name="health-check"),
+    path("api/v1/health/ready/", ReadinessCheckView.as_view(), name="readiness-check"),
+    path("api/v1/assessments/runner-callback/", AssessmentRunnerCallbackView.as_view(), name="runner-callback"),
     path("api/v1/accounts/", include("accounts.urls")),
     path("api/v1/tenants/", include("tenants.urls")),
     path("api/v1/tenants/", include("students.urls")),
@@ -38,6 +44,10 @@ urlpatterns = [
     path("api/v1/tenants/", include("assessments.urls")),
     path("api/v1/tenants/", include("placements.urls")),
     path("api/v1/tenants/", include("audit.urls")),
+    path("api/v1/tenants/", include("ops.urls")),
+    path("api/v1/tenants/", include("integrations.urls")),
+    path("api/v1/tenants/", include("notifications.urls")),
+    path("api/v1/tenants/", include("badges.urls")),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path(
         "api/docs/",

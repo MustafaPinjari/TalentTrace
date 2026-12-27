@@ -14,6 +14,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from assessments.engine import assign_challenge_for_skill
+from assessments.models import AssessmentAssignment
 from audit.models import AuditEvent
 from competencies.models import CompetencyHistory, CompetencyTaxonomy, SkillCompetency
 from config.agent_client import call_agent_endpoint
@@ -240,6 +242,26 @@ class EvidenceListCreateView(TenantScopedViewMixin, APIView):
                 user=request.user,
                 artifact=artifact,
             )
+            if artifact.kind == EvidenceArtifact.Kind.CERTIFICATE:
+                for raw_skill in artifact.claimed_skills or []:
+                    skill_clean = (raw_skill or "").strip()
+                    if not skill_clean:
+                        continue
+                    comp = SkillCompetency.objects.filter(
+                        institution=membership.institution,
+                        student=student,
+                        skill_name__iexact=skill_clean,
+                    ).first()
+                    assign_challenge_for_skill(
+                        institution=membership.institution,
+                        student=student,
+                        user=request.user,
+                        competency=comp,
+                        evidence_artifact=artifact,
+                        target_skill=skill_clean,
+                        trigger_reason=AssessmentAssignment.TriggerReason.CERTIFICATE_UPLOAD,
+                        created_by=request.user,
+                    )
             AuditEvent.record(
                 institution=membership.institution,
                 actor=request.user,
@@ -786,6 +808,13 @@ class EvidenceVerifyView(TenantScopedViewMixin, APIView):
                     rationale=notes or f"Verified via evidence artifact '{artifact.title}'.",
                     evidence_ids=[str(artifact.id)],
                 )
+            from badges.engine import evaluate_badges_for_student
+
+            evaluate_badges_for_student(
+                institution=membership.institution,
+                student=artifact.student,
+                actor=request.user,
+            )
 
         AuditEvent.record(
             institution=membership.institution,

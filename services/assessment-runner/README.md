@@ -1,27 +1,24 @@
 # TalentTrace Assessment Runner (`services/assessment-runner`)
 
-> **Status:** Planned / Architectural Specification Only — No arbitrary code execution is implemented at this stage.
+Isolated practical assessment execution service implementing signed job verification, resource-bounded sandboxed execution contracts, AST structural similarity checks, and output sanitization.
 
-## Purpose
+## Security Boundaries & Runtime Reality
 
-`services/assessment-runner` is the future isolated execution service responsible for running practical competency assessments (coding challenges, debugging tasks, repository evaluation checks, and automated test suites) submitted by students.
+Because candidate submissions represent untrusted code:
+1. `services/assessment-runner` holds zero PostgreSQL/SQLite credentials and communicates exclusively over HTTP with `services/core-api` using HMAC-SHA256 signed envelopes (`X-Runner-Signature`, timestamp window validation, and replay-nonce rejection).
+2. **Strict Container Isolation Boundary:** Live execution invokes a hardened container runtime (`docker run --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=65534:65534 --pids-limit=32 --memory=256m --cpus=0.5`) with an ephemeral scratch `tmpfs` and sanitized `stdout`/`stderr`.
+3. **Explicit Refusal Without Host Fallback:** If `docker` is absent on the host (as verified on the local Windows workstation where no Docker daemon is installed), live container execution returns a deterministic `runner_error` refusal rather than unsafely executing untrusted code via host subprocesses. Container flags and security behavior are unit-tested (`services/assessment-runner/tests/test_runner.py`).
 
-## Why Isolation Matters
+## Endpoints
 
-Because practical assessments execute untrusted candidate code, this service must remain strictly separated from:
-- `services/core-api` (system-of-record PostgreSQL database and tenant data)
-- `services/agent-api` (LLM credentials, orchestration state, and internal APIs)
+- `GET /health` — Reports runner status and live container runtime availability (`docker_available`).
+- `POST /api/v1/jobs/execute` — Verifies HMAC-SHA256 job signature + expiry, runs container execution when Docker is present (or returns explicit security refusal otherwise), and returns sanitized `AssessmentResultEnvelope`.
+- `POST /api/v1/plagiarism/ast-python` — Structural Python AST similarity analyzer checking normalized control-flow and expression shapes alongside pairwise repository tokens.
 
-Security boundaries and sandboxing guarantees must be finalized and verified before any execution handler is implemented. See [ARCHITECTURE.md](./ARCHITECTURE.md) and [assessment-sandbox-security.md](../../docs/security/assessment-sandbox-security.md).
+## Local Execution & Verification
 
-## Planned Responsibilities
-
-1. Accept signed assessment job requests from `services/core-api`.
-2. Provision an ephemeral, resource-bounded execution sandbox (no network egress, strict CPU/RAM/disk/PID/time quotas).
-3. Run deterministic test harnesses against candidate artifacts.
-4. Return structured execution results (exit status, test pass/fail summary, resource metrics, sanitized stdout/stderr) via contract callbacks.
-5. Destroy all ephemeral execution state immediately after completion.
-
-## Interface Contracts
-
-See [`contracts/`](./contracts/) for the proposed request/result payload schemas.
+```powershell
+cd services\assessment-runner
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8002
+```

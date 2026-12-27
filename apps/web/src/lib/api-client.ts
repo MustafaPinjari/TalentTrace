@@ -79,8 +79,14 @@ export async function apiRequest<T>(
     } catch {
       payload = undefined;
     }
+    const fallbackMessage =
+      response.status >= 500
+        ? target === "core"
+          ? "Core API server is unreachable on http://127.0.0.1:8000. Start scripts\\run-core-api.bat (or scripts\\start-demo.bat) and verify PostgreSQL / SQLite is running."
+          : "Agent API server is unreachable on http://127.0.0.1:8001. Start scripts\\run-agent-api.bat."
+        : `Request failed (${response.status})`;
     throw new ApiClientError(
-      payload?.detail ?? payload?.message ?? `Request failed (${response.status})`,
+      payload?.detail ?? payload?.message ?? fallbackMessage,
       response.status,
       payload,
     );

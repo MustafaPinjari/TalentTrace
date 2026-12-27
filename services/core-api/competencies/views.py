@@ -1,13 +1,18 @@
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
-from rest_framework import status
-from rest_framework.exceptions import PermissionDenied
+from rest_framework import serializers, status
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from assessments.engine import assign_challenge_for_skill
+from assessments.models import AssessmentAssignment
 from audit.models import AuditEvent
 from config.agent_client import call_agent_endpoint
+from notifications.models import Notification
+from notifications.service import dispatch_notification
 from placements.models import PlacementDrive
 from students.models import StudentProfile
 from tenants.models import MembershipRole
@@ -115,10 +120,181 @@ class CompetencyListCreateView(TenantScopedViewMixin, APIView):
             entity_id=str(comp.id),
             summary=f"Claimed skill: {comp.skill_name} ({comp.claimed_level})",
         )
+
+        # Auto-assign randomized skill challenge if matching QuestionBank / assessment exists.
+        assign_challenge_for_skill(
+            institution=membership.institution,
+            student=student,
+            user=request.user,
+            competency=comp,
+            target_skill=comp.skill_name,
+            trigger_reason=AssessmentAssignment.TriggerReason.SKILL_CLAIM,
+            difficulty=comp.claimed_level,
+            created_by=request.user,
+        )
+        comp.refresh_from_db()
+
         return Response(
             self.serializer_class(comp).data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
+
+
+class CompetencyAppealInputSerializer(serializers.Serializer):
+    appeal_notes = serializers.CharField(min_length=5, max_length=1500)
+
+
+class CompetencyHumanReviewInputSerializer(serializers.Serializer):
+    verification_state = serializers.ChoiceField(
+        choices=[
+            SkillCompetency.VerificationState.VERIFIED,
+            SkillCompetency.VerificationState.REJECTED,
+            SkillCompetency.VerificationState.REASSESSMENT_REQUIRED,
+            SkillCompetency.VerificationState.EXPIRED,
+        ]
+    )
+    verified_level = serializers.ChoiceField(
+        choices=SkillCompetency.Proficiency.choices,
+        required=False,
+    )
+    confidence_score = serializers.IntegerField(min_value=0, max_value=100, required=False)
+    rationale = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class CompetencyAppealView(TenantScopedViewMixin, APIView):
+    """Allows a student to appeal or request reassessment on a competency verification."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("competency.appeal")]
+    serializer_class = SkillCompetencySerializer
+
+    @extend_schema(operation_id="v1_competency_appeal")
+    def post(self, request, institution_id, competency_id):
+        membership = self.get_verified_membership()
+        student = get_object_or_404(
+            StudentProfile, institution_id=membership.institution_id, user=request.user
+        )
+        comp = get_object_or_404(
+            SkillCompetency,
+            id=competency_id,
+            institution_id=membership.institution_id,
+            student=student,
+        )
+        ser = CompetencyAppealInputSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+
+        comp.appeal_status = SkillCompetency.AppealStatus.REQUESTED
+        comp.appeal_notes = ser.validated_data["appeal_notes"]
+        comp.save(update_fields=["appeal_status", "appeal_notes", "updated_at"])
+
+        CompetencyHistory.objects.create(
+            institution=membership.institution,
+            user=request.user,
+            competency=comp,
+            actor=request.user,
+            actor_type="user",
+            previous_state=comp.verification_state,
+            new_state=comp.verification_state,
+            confidence_score=comp.confidence_score,
+            rationale=f"Student requested appeal / reassessment: {comp.appeal_notes}",
+        )
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action="competency.appeal_requested",
+            entity_type="SkillCompetency",
+            entity_id=str(comp.id),
+            summary=f"Appeal requested on {comp.skill_name} by {student.enrollment_number}",
+        )
+        return Response(self.serializer_class(comp).data)
+
+
+class CompetencyReviewView(TenantScopedViewMixin, APIView):
+    """T&P Officer authoritative approval, rejection, expiration, or reassessment trigger."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("competency.review")]
+    serializer_class = SkillCompetencySerializer
+
+    @extend_schema(operation_id="v1_competency_review")
+    def post(self, request, institution_id, competency_id):
+        membership = self.get_verified_membership()
+        comp = get_object_or_404(
+            SkillCompetency.objects.select_related("student", "student__user"),
+            id=competency_id,
+            institution_id=membership.institution_id,
+        )
+        ser = CompetencyHumanReviewInputSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        target_state = data["verification_state"]
+
+        if target_state == SkillCompetency.VerificationState.VERIFIED:
+            comp.verified_by = request.user
+            comp.verified_at = timezone.now()
+            comp.verified_level = data.get("verified_level") or comp.verified_level or comp.claimed_level
+            comp.appeal_status = SkillCompetency.AppealStatus.RESOLVED
+            comp.rejection_reason = ""
+            comp.save()
+        elif target_state in {
+            SkillCompetency.VerificationState.REJECTED,
+            SkillCompetency.VerificationState.REASSESSMENT_REQUIRED,
+        }:
+            comp.rejection_reason = data["rationale"]
+            if target_state == SkillCompetency.VerificationState.REASSESSMENT_REQUIRED:
+                comp.reassessment_count += 1
+            comp.appeal_status = SkillCompetency.AppealStatus.RESOLVED
+            comp.save()
+
+        try:
+            comp.transition_to(
+                target_state,
+                actor=request.user,
+                actor_type="user",
+                confidence_score=data.get("confidence_score"),
+                rationale=data["rationale"] or f"Officer updated verification state to {target_state}.",
+            )
+        except ValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        if target_state == SkillCompetency.VerificationState.REASSESSMENT_REQUIRED:
+            assign_challenge_for_skill(
+                institution=membership.institution,
+                student=comp.student,
+                user=comp.user,
+                competency=comp,
+                target_skill=comp.skill_name,
+                trigger_reason=AssessmentAssignment.TriggerReason.REASSESSMENT,
+                difficulty=comp.claimed_level,
+                created_by=request.user,
+            )
+            comp.refresh_from_db()
+
+        dispatch_notification(
+            institution=membership.institution,
+            recipient=comp.student.user,
+            category=Notification.Category.VERIFICATION,
+            title=f"Skill {target_state}: {comp.skill_name}",
+            body=data["rationale"] or f"Your competency {comp.skill_name} is now {target_state}.",
+            entity_type="SkillCompetency",
+            entity_id=str(comp.id),
+            idempotency_key=f"comp-review:{comp.id}:{target_state}:{comp.reassessment_count}",
+        )
+        if target_state == SkillCompetency.VerificationState.VERIFIED:
+            from badges.engine import evaluate_badges_for_student
+
+            evaluate_badges_for_student(
+                institution=membership.institution,
+                student=comp.student,
+                actor=request.user,
+            )
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action=f"competency.{target_state}",
+            entity_type="SkillCompetency",
+            entity_id=str(comp.id),
+            summary=f"Officer marked {comp.skill_name} as {target_state} for {comp.student.enrollment_number}",
+        )
+        return Response(self.serializer_class(comp).data)
 
 
 class CompetencyTaxonomyListCreateView(TenantScopedViewMixin, APIView):

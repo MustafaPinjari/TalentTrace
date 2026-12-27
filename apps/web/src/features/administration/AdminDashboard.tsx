@@ -17,7 +17,6 @@ import {
   Panel,
   StatCard,
   StatusBadge,
-  UnimplementedCapabilityNotice,
 } from "@/components/shared/DashboardWidgets";
 import {
   Badge,
@@ -29,16 +28,27 @@ import {
   Select,
 } from "@/components/ui/Primitives";
 import { ROLE_LABELS } from "@/config/navigation";
+import {
+  NotificationsPanel,
+  ReportsAndBankPanel,
+} from "@/features/placement/Phase3SharedPanels";
+import { AchievementBadgesGallery } from "@/features/badges/AchievementBadgesGallery";
 import { ApiClientError } from "@/lib/api-client";
 import { tenantService } from "@/services/talenttrace";
 import type {
   AuditLedgerResponse,
+  BadgeCollectionResponse,
+  BadgeDefinitionRecord,
   DashboardOverviewResponse,
   Department,
   DriveApplication,
+  InstitutionalReportResponse,
   InstitutionMembershipRecord,
   MembershipRole,
+  NotificationItem,
+  OpsStatusResponse,
   PlacementDrive,
+  QuestionBankItem,
   RbacMatrixResponse,
   StudentAnalytics,
 } from "@/types/domain";
@@ -61,6 +71,12 @@ export function AdminDashboard({
   const [auditLedger, setAuditLedger] = useState<AuditLedgerResponse | null>(null);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [studentAnalytics, setStudentAnalytics] = useState<StudentAnalytics | null>(null);
+  const [report, setReport] = useState<InstitutionalReportResponse | null>(null);
+  const [questionBank, setQuestionBank] = useState<QuestionBankItem[]>([]);
+  const [opsStatus, setOpsStatus] = useState<OpsStatusResponse | null>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [badgeCollection, setBadgeCollection] = useState<BadgeCollectionResponse | null>(null);
+  const [badgeDefs, setBadgeDefs] = useState<BadgeDefinitionRecord[]>([]);
   const [confirmToggleMem, setConfirmToggleMem] =
     useState<InstitutionMembershipRecord | null>(null);
   const [togglingMem, setTogglingMem] = useState(false);
@@ -79,7 +95,22 @@ export function AdminDashboard({
     setLoading(true);
     setError(null);
     try {
-      const [dash, mems, rbacRes, drvs, apps, auditRes, depts, studStats] = await Promise.all([
+      const [
+        dash,
+        mems,
+        rbacRes,
+        drvs,
+        apps,
+        auditRes,
+        depts,
+        studStats,
+        repRes,
+        bankRes,
+        opsRes,
+        notifRes,
+        badgeColRes,
+        badgeDefsRes,
+      ] = await Promise.all([
         tenantService.getDashboard(instId),
         tenantService.listMemberships(instId),
         tenantService.getRbacMatrix(instId),
@@ -88,6 +119,12 @@ export function AdminDashboard({
         tenantService.getAuditLedger(instId),
         tenantService.listDepartments(instId).catch(() => []),
         tenantService.getStudentAnalytics(instId).catch(() => null),
+        tenantService.getReports(instId, "summary").catch(() => null),
+        tenantService.listQuestionBank(instId).catch(() => []),
+        tenantService.getOpsStatus(instId).catch(() => null),
+        tenantService.listNotifications(instId).catch(() => []),
+        tenantService.getBadgeCollection(instId, { scope: "all" }).catch(() => null),
+        tenantService.listBadgeDefinitions(instId).catch(() => []),
       ]);
       setOverview(dash);
       setMemberships(mems);
@@ -97,6 +134,12 @@ export function AdminDashboard({
       setAuditLedger(auditRes);
       setDepartments(depts);
       setStudentAnalytics(studStats);
+      setReport(repRes);
+      setQuestionBank(bankRes);
+      setOpsStatus(opsRes);
+      setNotifications(notifRes);
+      setBadgeCollection(badgeColRes);
+      setBadgeDefs(badgeDefsRes);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load admin governance.");
     } finally {
@@ -439,15 +482,40 @@ export function AdminDashboard({
       ) : null}
 
       {activeTab === "compliance" ? (
-        <UnimplementedCapabilityNotice
-          title="Compliance Export Bundles & Subscription Plans"
-          status="PLANNED"
-          description="Regulatory NAAC/NIRF accreditation export bundles and institutional SaaS billing are planned for later phases."
-          dependencies={[
-            "Signed regulatory accreditation export templates",
-            "Subscription metering & quota enforcement module",
-          ]}
-        />
+        <div className="space-y-6">
+          <ReportsAndBankPanel
+            instId={instId}
+            report={report}
+            questionBank={questionBank}
+            opsStatus={opsStatus}
+            showBankAndOps={true}
+            onReportTypeChange={async (nextType) => {
+              try {
+                setReport(await tenantService.getReports(instId, nextType));
+              } catch (err) {
+                fail(err);
+              }
+            }}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
+          <NotificationsPanel
+            instId={instId}
+            notifications={notifications}
+            onRefresh={refresh}
+            onFail={fail}
+          />
+          <AchievementBadgesGallery
+            instId={instId}
+            role="university_admin"
+            collection={badgeCollection}
+            definitions={badgeDefs}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
+        </div>
       ) : null}
 
       <ConfirmDialog

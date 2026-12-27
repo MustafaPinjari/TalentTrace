@@ -1,5 +1,6 @@
 """Idempotent demo data seeder for local TalentTrace evaluation."""
 
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -7,11 +8,22 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from assessments.models import AssessmentAttempt, PracticalAssessment
+from assessments.models import (
+    AssessmentAssignment,
+    AssessmentAttempt,
+    PracticalAssessment,
+    QuestionBankItem,
+)
 from audit.models import AuditEvent
-from competencies.models import SkillCompetency
+from competencies.models import CompetencyTaxonomy, SkillCompetency
 from evidence.models import EvidenceArtifact
-from placements.models import DriveApplication, PlacementDrive
+from notifications.models import Notification
+from placements.models import (
+    DriveApplication,
+    InterviewRound,
+    PlacementDrive,
+    PlacementOffer,
+)
 from students.models import StudentProfile
 from tenants.models import Institution, InstitutionMembership, MembershipRole
 from tenants.rls import db_tenant_context, set_db_tenant_context
@@ -301,49 +313,52 @@ class Command(BaseCommand):
             },
         )
 
-        AssessmentAttempt.objects.get_or_create(
-            institution=institution,
-            assessment=ass_1,
-            student=aarav,
-            defaults={
-                "user": users["student@quasar.edu"],
-                "submission_url": "https://github.com/aarav-deshmukh/tenant-ledger-api/pull/4",
-                "submission_notes": "Added IsActiveTenantMember object check and cross-tenant regression tests.",
-                "score": 92,
-                "status": AssessmentAttempt.Status.PASSED,
-                "evaluator_notes": "Clean implementation and thorough negative test assertions.",
-                "reviewed_by": users["officer@quasar.edu"],
-                "submitted_at": timezone.now(),
-            },
-        )
-        AssessmentAttempt.objects.get_or_create(
-            institution=institution,
-            assessment=ass_2,
-            student=aarav,
-            defaults={
-                "user": users["student@quasar.edu"],
-                "submission_url": "https://github.com/aarav-deshmukh/pg-tuning-lab/pull/2",
-                "submission_notes": "Added composite (institution_id, created_at) index; reduced lookup latency in benchmark.",
-                "score": 0,
-                "status": AssessmentAttempt.Status.SUBMITTED,
-                "submitted_at": timezone.now(),
-            },
-        )
-        AssessmentAttempt.objects.get_or_create(
-            institution=institution,
-            assessment=ass_3,
-            student=rohan,
-            defaults={
-                "user": users["rohan@quasar.edu"],
-                "submission_url": "https://github.com/rohan-k/idempotent-worker/pull/7",
-                "submission_notes": "Implemented SHA-256 event hash chaining with atomic lock.",
-                "score": 95,
-                "status": AssessmentAttempt.Status.PASSED,
-                "evaluator_notes": "Verified hash chain integrity tests.",
-                "reviewed_by": users["officer@quasar.edu"],
-                "submitted_at": timezone.now(),
-            },
-        )
+        if not AssessmentAttempt.objects.filter(
+            institution=institution, assessment=ass_1, student=aarav
+        ).exists():
+            AssessmentAttempt.objects.create(
+                institution=institution,
+                assessment=ass_1,
+                student=aarav,
+                user=users["student@quasar.edu"],
+                submission_url="https://github.com/aarav-deshmukh/tenant-ledger-api/pull/4",
+                submission_notes="Added IsActiveTenantMember object check and cross-tenant regression tests.",
+                score=92,
+                status=AssessmentAttempt.Status.PASSED,
+                evaluator_notes="Clean implementation and thorough negative test assertions.",
+                reviewed_by=users["officer@quasar.edu"],
+                submitted_at=timezone.now(),
+            )
+        if not AssessmentAttempt.objects.filter(
+            institution=institution, assessment=ass_2, student=aarav
+        ).exists():
+            AssessmentAttempt.objects.create(
+                institution=institution,
+                assessment=ass_2,
+                student=aarav,
+                user=users["student@quasar.edu"],
+                submission_url="https://github.com/aarav-deshmukh/pg-tuning-lab/pull/2",
+                submission_notes="Added composite (institution_id, created_at) index; reduced lookup latency in benchmark.",
+                score=0,
+                status=AssessmentAttempt.Status.SUBMITTED,
+                submitted_at=timezone.now(),
+            )
+        if not AssessmentAttempt.objects.filter(
+            institution=institution, assessment=ass_3, student=rohan
+        ).exists():
+            AssessmentAttempt.objects.create(
+                institution=institution,
+                assessment=ass_3,
+                student=rohan,
+                user=users["rohan@quasar.edu"],
+                submission_url="https://github.com/rohan-k/idempotent-worker/pull/7",
+                submission_notes="Implemented SHA-256 event hash chaining with atomic lock.",
+                score=95,
+                status=AssessmentAttempt.Status.PASSED,
+                evaluator_notes="Verified hash chain integrity tests.",
+                reviewed_by=users["officer@quasar.edu"],
+                submitted_at=timezone.now(),
+            )
 
         # Placement Drives
         drive_acme, _ = PlacementDrive.objects.get_or_create(
@@ -493,6 +508,190 @@ class Command(BaseCommand):
             },
         )
 
+        # Competency Taxonomy & Question Bank
+        tax_django, _ = CompetencyTaxonomy.objects.get_or_create(
+            institution=institution,
+            skill_name="Django",
+            defaults={
+                "category": "Backend Engineering",
+                "description": "Multi-tenant Django REST Framework APIs, ORM optimization, and RBAC.",
+                "benchmark_criteria": ["N+1 elimination", "RBAC enforcement", "Atomic transactions"],
+            },
+        )
+        tax_pg, _ = CompetencyTaxonomy.objects.get_or_create(
+            institution=institution,
+            skill_name="PostgreSQL",
+            defaults={
+                "category": "Database",
+                "description": "Composite indexing, Row-Level Security, and query optimization.",
+                "benchmark_criteria": ["Composite index", "RLS policies", "EXPLAIN ANALYZE"],
+            },
+        )
+        QuestionBankItem.objects.get_or_create(
+            institution=institution,
+            skill_name="Django",
+            title="Django: Tenant-Scoped ORM & N+1 Query Elimination",
+            defaults={
+                "taxonomy_item": tax_django,
+                "subskill": "ORM Performance",
+                "difficulty": QuestionBankItem.Difficulty.INTERMEDIATE,
+                "question_type": QuestionBankItem.QuestionType.SQL_ORM,
+                "prompt_template": (
+                    "Implement `fetch_{{resource}}(institution_id)` returning active `{{model}}` records "
+                    "with related `{{relation}}` in constant queries, strictly filtered by `institution_id`."
+                ),
+                "parameter_pool": {
+                    "resource": ["applications", "artifacts", "attempts"],
+                    "model": ["DriveApplication", "EvidenceArtifact", "AssessmentAttempt"],
+                    "relation": ["student__user", "reviewed_by"],
+                },
+                "starter_code": (
+                    "def fetch_records(queryset, institution_id):\n"
+                    "    # Filter strictly by institution_id and eliminate N+1 lookups\n"
+                    "    return queryset.filter(institution_id=institution_id).select_related('student__user')\n"
+                ),
+                "expected_outcomes": ["institution_id", "select_related", "filter"],
+                "evaluation_rubric": ["Filters strictly by institution_id", "Uses select_related / prefetch_related"],
+                "hidden_test_suite": {
+                    "reference_solution": (
+                        "def fetch_records(queryset, institution_id):\n"
+                        "    return queryset.filter(institution_id=institution_id).select_related('student__user')\n"
+                    ),
+                    "unittest_code": (
+                        "import unittest\nfrom solution import fetch_records\n\n"
+                        "class TestSolution(unittest.TestCase):\n"
+                        "    def test_callable(self):\n"
+                        "        self.assertTrue(callable(fetch_records))\n"
+                    ),
+                },
+                "time_limit_seconds": 600,
+                "max_marks": 40,
+                "created_by": users["officer@quasar.edu"],
+            },
+        )
+        QuestionBankItem.objects.get_or_create(
+            institution=institution,
+            skill_name="Django",
+            title="Django: Cross-Tenant Object Authorization Guard",
+            defaults={
+                "taxonomy_item": tax_django,
+                "subskill": "RBAC & IDOR Defense",
+                "difficulty": QuestionBankItem.Difficulty.INTERMEDIATE,
+                "question_type": QuestionBankItem.QuestionType.SECURITY,
+                "prompt_template": (
+                    "An endpoint receives `{{vector}}` alongside a URL `institution_id`. "
+                    "Explain how to resolve membership server-side and reject cross-tenant access with HTTP 403."
+                ),
+                "parameter_pool": {
+                    "vector": ["forged X-Institution-Id header", "spoofed body institution UUID", "foreign object ID"],
+                },
+                "expected_outcomes": ["membership", "institution_id", "403", "check_object_permissions"],
+                "evaluation_rubric": ["Ignores client-supplied tenant IDs", "Enforces check_object_permissions"],
+                "time_limit_seconds": 450,
+                "max_marks": 30,
+                "created_by": users["officer@quasar.edu"],
+            },
+        )
+        QuestionBankItem.objects.get_or_create(
+            institution=institution,
+            skill_name="PostgreSQL",
+            title="PostgreSQL: Composite Tenant Index & RLS Policy",
+            defaults={
+                "taxonomy_item": tax_pg,
+                "subskill": "Indexing & RLS",
+                "difficulty": QuestionBankItem.Difficulty.INTERMEDIATE,
+                "question_type": QuestionBankItem.QuestionType.SQL_ORM,
+                "prompt_template": (
+                    "Design a composite index and FORCE ROW LEVEL SECURITY `WITH CHECK` policy "
+                    "for `{{table_name}}` keyed by `institution_id`."
+                ),
+                "parameter_pool": {
+                    "table_name": ["placements_offer", "evidence_artifact", "assessments_attempt"],
+                },
+                "expected_outcomes": ["FORCE ROW LEVEL SECURITY", "WITH CHECK", "institution_id"],
+                "evaluation_rubric": ["Enforces USING and WITH CHECK", "Includes institution_id first in index"],
+                "time_limit_seconds": 600,
+                "max_marks": 35,
+                "created_by": users["officer@quasar.edu"],
+            },
+        )
+
+        # Open Assessment Assignment for Student Demo
+        if not AssessmentAssignment.objects.filter(
+            institution=institution,
+            student=aarav,
+            target_skill="Django",
+            trigger_reason=AssessmentAssignment.TriggerReason.SKILL_CLAIM,
+        ).exists():
+            AssessmentAssignment.objects.create(
+                institution=institution,
+                student=aarav,
+                target_skill="Django",
+                trigger_reason=AssessmentAssignment.TriggerReason.SKILL_CLAIM,
+                user=users["student@quasar.edu"],
+                assessment=ass_1,
+                difficulty="intermediate",
+                question_count=2,
+                time_limit_seconds=1050,
+                max_attempts=3,
+                status=AssessmentAssignment.Status.PENDING,
+                due_at=timezone.now() + timedelta(days=7),
+                created_by=users["officer@quasar.edu"],
+            )
+
+        # Sample Interview Round & Offer (only for officer-approved candidates)
+        if not InterviewRound.objects.filter(
+            institution=institution,
+            application=app_rohan_acme,
+            round_number=1,
+        ).exists():
+            InterviewRound.objects.create(
+                institution=institution,
+                application=app_rohan_acme,
+                round_number=1,
+                drive=drive_acme,
+                student=rohan,
+                stage=InterviewRound.Stage.TECHNICAL,
+                status=InterviewRound.Status.SCHEDULED,
+                scheduled_at=timezone.now() + timedelta(days=2),
+                duration_minutes=45,
+                location_or_link="Campus Room T-204 / Meet",
+                interviewer_name="Vikram Rao",
+                interviewer_email="recruiter@quasar.edu",
+                notes="Focus on distributed queues, PostgreSQL transactions, and verified worker repo.",
+                created_by=users["recruiter@quasar.edu"],
+            )
+        if not PlacementOffer.objects.filter(
+            institution=institution,
+            application=app_rohan_fingrid,
+            role_title="Platform Reliability Engineer",
+        ).exists():
+            PlacementOffer.objects.create(
+                institution=institution,
+                application=app_rohan_fingrid,
+                role_title="Platform Reliability Engineer",
+                drive=drive_fingrid,
+                student=rohan,
+                compensation_lpa="16 LPA",
+                compensation_details="Base 14 LPA + 2 LPA performance bonus (Quasar 2026 graduate cohort).",
+                status=PlacementOffer.Status.RELEASED,
+                offered_by=users["recruiter@quasar.edu"],
+                approved_by=users["officer@quasar.edu"],
+                decision_notes="Approved by T&P Office after competency & assessment verification.",
+            )
+        Notification.objects.get_or_create(
+            institution=institution,
+            recipient=users["student@quasar.edu"],
+            idempotency_key="demo-welcome-django-assign",
+            defaults={
+                "category": Notification.Category.ASSESSMENT,
+                "title": "Verification Challenge Ready: Django",
+                "body": "Complete your randomized Django practical challenge and Code Defense to advance verification.",
+                "entity_type": "AssessmentAssignment",
+                "email_status": "skipped_unconfigured",
+            },
+        )
+
         # Initial Audit Ledger Events (only if empty for this institution)
         if not AuditEvent.objects.filter(institution=institution).exists():
             AuditEvent.record(
@@ -604,6 +803,18 @@ class Command(BaseCommand):
                     "is_recruiter_visible": False,
                     "joined_at": timezone.now(),
                 },
+            )
+
+        # Evaluate verified Achievement Badges strictly from verified competency/assessment/evidence records
+        from badges.engine import ensure_badge_catalog, evaluate_badges_for_student
+
+        ensure_badge_catalog(institution)
+        for st in (aarav, rohan, ananya, priya):
+            evaluate_badges_for_student(
+                institution=institution,
+                student=st,
+                actor=users["officer@quasar.edu"],
+                notify=False,
             )
 
         self.stdout.write(self.style.SUCCESS("Seeded Quasar Institute of Technology demo workspace."))

@@ -104,6 +104,10 @@ class DriveApplication(TenantScopedModel):
                 fields=["drive", "student"],
                 name="uniq_drive_application_student",
             ),
+            models.UniqueConstraint(
+                fields=["institution", "id"],
+                name="uniq_application_inst_id",
+            ),
         ]
 
     def clean(self) -> None:
@@ -130,6 +134,163 @@ class DriveApplication(TenantScopedModel):
 
     def __str__(self) -> str:
         return f"{self.student.enrollment_number} -> {self.drive.role_title} [{self.human_decision}]"
+
+
+class InterviewRound(TenantScopedModel):
+    """Scheduled multi-round interview tied to an officer-approved placement application."""
+
+    class Stage(models.TextChoices):
+        TECHNICAL = "technical", "Technical"
+        SYSTEM_DESIGN = "system_design", "System Design"
+        BEHAVIORAL = "behavioral", "Behavioral"
+        HR = "hr", "HR / Final"
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        RESCHEDULED = "rescheduled", "Rescheduled"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    class Recommendation(models.TextChoices):
+        PENDING = "pending", "Pending Feedback"
+        STRONG_YES = "strong_yes", "Strong Yes"
+        YES = "yes", "Yes"
+        HOLD = "hold", "Hold"
+        NO = "no", "No"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    application = models.ForeignKey(
+        DriveApplication,
+        on_delete=models.CASCADE,
+        related_name="interviews",
+    )
+    drive = models.ForeignKey(
+        PlacementDrive,
+        on_delete=models.CASCADE,
+        related_name="interviews",
+    )
+    student = models.ForeignKey(
+        StudentProfile,
+        on_delete=models.CASCADE,
+        related_name="interviews",
+    )
+    round_number = models.PositiveSmallIntegerField(default=1)
+    stage = models.CharField(max_length=24, choices=Stage.choices, default=Stage.TECHNICAL)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.SCHEDULED)
+    scheduled_at = models.DateTimeField()
+    duration_minutes = models.PositiveSmallIntegerField(default=45)
+    location_or_link = models.CharField(max_length=255, blank=True)
+    interviewer_name = models.CharField(max_length=160)
+    interviewer_email = models.EmailField(blank=True)
+    notes = models.TextField(blank=True)
+    technical_score = models.PositiveSmallIntegerField(null=True, blank=True)
+    recommendation = models.CharField(
+        max_length=24,
+        choices=Recommendation.choices,
+        default=Recommendation.PENDING,
+    )
+    feedback = models.TextField(blank=True)
+    history = models.JSONField(default=list, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="created_interviews",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "placements_interview_round"
+        ordering = ["scheduled_at", "round_number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["institution", "id"],
+                name="uniq_interview_inst_id",
+            ),
+        ]
+
+    @property
+    def is_recruiter_visible(self) -> bool:
+        return (
+            self.student.is_recruiter_visible
+            and self.application.human_decision == DriveApplication.HumanDecision.APPROVED
+        )
+
+    def __str__(self) -> str:
+        return f"R{self.round_number} {self.stage} · {self.student.enrollment_number} ({self.status})"
+
+
+class PlacementOffer(TenantScopedModel):
+    """Confidential placement offer with T&P approval gate & student acceptance workflow."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PENDING_APPROVAL = "pending_approval", "Pending T&P Approval"
+        RELEASED = "released", "Released to Student"
+        ACCEPTED = "accepted", "Accepted"
+        REJECTED = "rejected", "Declined by Student"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    application = models.ForeignKey(
+        DriveApplication,
+        on_delete=models.CASCADE,
+        related_name="offers",
+    )
+    drive = models.ForeignKey(
+        PlacementDrive,
+        on_delete=models.CASCADE,
+        related_name="offers",
+    )
+    student = models.ForeignKey(
+        StudentProfile,
+        on_delete=models.CASCADE,
+        related_name="offers",
+    )
+    role_title = models.CharField(max_length=160)
+    compensation_lpa = models.CharField(max_length=64)
+    compensation_details = models.TextField(blank=True)
+    joining_date = models.DateField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.DRAFT)
+    offered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="offers_created",
+    )
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="offers_approved",
+    )
+    decision_notes = models.TextField(blank=True)
+    status_history = models.JSONField(default=list, blank=True)
+    responded_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "placements_offer"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["institution", "id"],
+                name="uniq_offer_inst_id",
+            ),
+        ]
+
+    @property
+    def is_recruiter_visible(self) -> bool:
+        return self.student.is_recruiter_visible
+
+    def __str__(self) -> str:
+        return f"Offer {self.role_title} ({self.student.enrollment_number}) [{self.status}]"
 
 
 DriveStatus = PlacementDrive.Status

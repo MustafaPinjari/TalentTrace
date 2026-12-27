@@ -47,6 +47,13 @@ class SkillCompetencySerializer(serializers.ModelSerializer):
             "evidence_count",
             "learning_recommendation",
             "verified_by",
+            "last_assessment_attempt",
+            "reassessment_count",
+            "verified_at",
+            "expires_at",
+            "rejection_reason",
+            "appeal_status",
+            "appeal_notes",
             "created_at",
             "updated_at",
         )

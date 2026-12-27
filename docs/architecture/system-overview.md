@@ -18,19 +18,17 @@ All architecture and module documents use the following standardized statuses:
 
 TalentTrace is structured as a multi-service monorepo separating presentation clients, an authoritative Django REST Framework backend (`services/core-api`), a FastAPI + LangGraph orchestration service (`services/agent-api`), and a planned isolated execution runner (`services/assessment-runner`).
 
-**Current Implementation Reality:** Only the **Database and Identity Foundation (Phase 2.1)** inside `services/core-api` (`accounts` and `tenants`) is implemented and tested (`14` tests passing on SQLite test settings; live PostgreSQL 16 integration pending). The remaining six Django domain apps (`students`, `evidence`, `competencies`, `placements`, `assessments`, `audit`), the frontend portals (`apps/web`, `apps/mobile`), and `services/agent-api` are scaffolds only.
+**Current Implementation Reality:** Phases 2.1–2.3 and Phases 3A–3D are implemented across `services/core-api` (including custom users, multi-tenant PostgreSQL 16 FORCE RLS & composite FKs, students, evidence revisions, competency verification lifecycle, randomized question-bank assessments, interviews, offers, reports CSV/XLSX, notifications, GitHub OAuth boundary, and durable `ops` background queue), `services/agent-api`, `services/assessment-runner`, `apps/web`, and `apps/mobile`. External integrations without local credentials or runtimes (Docker daemon for live code sandbox execution, live `LLM_API_KEY`, Redis server, GitHub OAuth secrets, SMTP server) remain cleanly guarded behind explicit boundaries.
 
 | Component | Path | Technology | Status |
 |---|---|---|---|
-| Core API — Identity & Multi-Tenancy (`accounts`, `tenants`) | `services/core-api` | Django 6.1, DRF 3.18, `drf-spectacular` | `IMPLEMENTED_AND_TESTED` (SQLite test DB) |
-| Core API — PostgreSQL 16 Integration | `services/core-api/config/settings.py` | `psycopg[binary]`, `django-environ` | `IMPLEMENTED_NOT_FULLY_VERIFIED` (host `talenttrace` role pending) |
-| Core API — Remaining 6 Domain Apps | `services/core-api/{students,evidence,competencies,placements,assessments,audit}` | Django app boilerplate | `SCAFFOLDED` (empty models/views/tests) |
-| Web Portal | `apps/web` | Next.js 16, React 19, TypeScript, Tailwind CSS v4 | `SCAFFOLDED` (landing page + typed health client) |
-| Mobile Companion | `apps/mobile` | Flutter 3.47, Dart 3.13, Riverpod, GoRouter, Dio | `SCAFFOLDED` (theme, router, static overview screen) |
-| Agent API | `services/agent-api` | FastAPI 0.165, LangGraph 1.2 | `SCAFFOLDED` (compiled 6-node `StateGraph` returning placeholders; no LLM calls) |
-| Assessment Runner | `services/assessment-runner` | Isolated Sandbox Contracts | `DOCUMENTED_NOT_IMPLEMENTED` (architecture & JSON schemas only) |
-| Shared Contracts | `packages/contracts` | OpenAPI / Event Schemas | `DOCUMENTED_NOT_IMPLEMENTED` (README placeholder only) |
-| Redis & RabbitMQ Infrastructure | Host services | Redis, RabbitMQ | `PLANNED` (env placeholders only) |
+| Core API — Domain & Multi-Tenancy (`accounts`, `tenants`, `students`, `evidence`, `competencies`, `assessments`, `placements`, `audit`, `integrations`, `notifications`, `ops`) | `services/core-api` | Django 6.1, DRF 3.18, `drf-spectacular`, PostgreSQL 16 `FORCE RLS` | `IMPLEMENTED_AND_TESTED` (PostgreSQL 16 & SQLite suites) |
+| Web Portal (4 Role Workspaces & Landing) | `apps/web` | Next.js 16, React 19, TypeScript, Tailwind CSS v4 | `IMPLEMENTED_AND_TESTED` (`lint`, `build`, Playwright E2E) |
+| Mobile Companion (Student & Role Dashboards) | `apps/mobile` | Flutter 3.47, Dart 3.13, Riverpod, GoRouter, Dio | `IMPLEMENTED_AND_TESTED` (`flutter analyze` & widget tests) |
+| Agent API (Orchestration, Question Gen, Code Defense) | `services/agent-api` | FastAPI 0.165, LangGraph 1.2 | `IMPLEMENTED_AND_TESTED` (defaults to `deterministic_dev_adapter` without `LLM_API_KEY`) |
+| Assessment Runner (HMAC Sandbox & AST Plagiarism) | `services/assessment-runner` | FastAPI, HMAC-SHA256, Docker Hardened CLI, Python AST | `IMPLEMENTED_NOT_FULLY_VERIFIED` (unit-tested contracts & AST; live container execution requires host Docker) |
+| Shared Contracts | `packages/contracts` | JSON Schemas (`assessment-job`, `assessment-result`) | `IMPLEMENTED_AND_TESTED` |
+| Redis / SMTP / GitHub OAuth | Host / External Providers | TCP RESP Redis adapter, Django SMTP, GitHub OAuth | `BLOCKED_BY_EXTERNAL_DEPENDENCY` unless env credentials/broker are provided |
 
 ## Core Architectural Invariants
 

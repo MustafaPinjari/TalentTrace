@@ -63,6 +63,8 @@ flutter:
 
   assets:
     - assets/branding/talenttrace-logo.png
+    - assets/images/badges/
+    - assets/images/badges/expanded/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

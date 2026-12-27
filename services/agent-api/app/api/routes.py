@@ -5,9 +5,39 @@ from pydantic import BaseModel, Field
 
 from app.graphs.orchestrator import AGENT_NODE_NAMES, orchestrator_graph
 from app.schemas.health import GraphMetadataResponse, HealthResponse
+from app.services.assessment_ai import (
+    evaluate_code_defense_payload,
+    generate_code_defense_payload,
+    generate_skill_questions_payload,
+)
 from app.services.llm_provider import llm_provider
 
 router = APIRouter()
+
+
+class GenerateQuestionsRequest(BaseModel):
+    tenant_id: str
+    skill_name: str
+    difficulty: str = "intermediate"
+    count: int = Field(default=3, ge=1, le=10)
+    question_types: list[str] = Field(default_factory=list)
+    context_summary: str = ""
+
+
+class CodeDefenseGenerateRequest(BaseModel):
+    tenant_id: str
+    target_skill: str
+    submitted_code: str
+    prompt_summary: str = ""
+    count: int = Field(default=3, ge=1, le=5)
+
+
+class CodeDefenseEvaluateRequest(BaseModel):
+    tenant_id: str
+    target_skill: str
+    submitted_code: str
+    questions: list[dict[str, Any]] = Field(default_factory=list)
+    answers: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AnalyzeEvidenceRequest(BaseModel):
@@ -189,3 +219,34 @@ def compute_advisory_shortlist(payload: AdvisoryShortlistRequest) -> dict[str, A
             "final_decision_authority", "human_placement_officer"
         ),
     }
+
+
+@router.post("/api/v1/orchestration/generate-questions", tags=["Assessments AI"])
+def generate_questions(payload: GenerateQuestionsRequest) -> dict[str, Any]:
+    return generate_skill_questions_payload(
+        skill_name=payload.skill_name,
+        difficulty=payload.difficulty,
+        count=payload.count,
+        question_types=payload.question_types,
+        context_summary=payload.context_summary,
+    )
+
+
+@router.post("/api/v1/orchestration/code-defense/generate", tags=["Assessments AI"])
+def generate_code_defense(payload: CodeDefenseGenerateRequest) -> dict[str, Any]:
+    return generate_code_defense_payload(
+        target_skill=payload.target_skill,
+        submitted_code=payload.submitted_code,
+        prompt_summary=payload.prompt_summary,
+        count=payload.count,
+    )
+
+
+@router.post("/api/v1/orchestration/code-defense/evaluate", tags=["Assessments AI"])
+def evaluate_code_defense(payload: CodeDefenseEvaluateRequest) -> dict[str, Any]:
+    return evaluate_code_defense_payload(
+        target_skill=payload.target_skill,
+        questions=payload.questions,
+        answers=payload.answers,
+        submitted_code=payload.submitted_code,
+    )

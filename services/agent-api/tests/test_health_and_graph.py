@@ -144,6 +144,66 @@ class AgentApiOrchestrationTests(unittest.TestCase):
             ckpt_res["execution_trace"], ["industry_intelligence", "governance"]
         )
 
+    def test_question_generation_and_code_defense_endpoints(self) -> None:
+        q_res = self.client.post(
+            "/api/v1/orchestration/generate-questions",
+            json={
+                "tenant_id": "demo-tenant",
+                "skill_name": "Django",
+                "difficulty": "intermediate",
+                "count": 3,
+            },
+        )
+        self.assertEqual(q_res.status_code, 200)
+        q_data = q_res.json()
+        self.assertEqual(len(q_data["questions"]), 3)
+        self.assertTrue(all(q["safety_checked"] for q in q_data["questions"]))
+        self.assertIn("parameter_pool", q_data["questions"][0])
+
+        code = """
+from django.db import transaction
+
+def approve_order(institution_id, order_id):
+    with transaction.atomic():
+        qs = Order.objects.select_for_update().filter(institution_id=institution_id, id=order_id)
+        item = qs.select_related("student").first()
+        return item
+"""
+        cd_res = self.client.post(
+            "/api/v1/orchestration/code-defense/generate",
+            json={
+                "tenant_id": "demo-tenant",
+                "target_skill": "Django",
+                "submitted_code": code,
+                "count": 3,
+            },
+        )
+        self.assertEqual(cd_res.status_code, 200)
+        questions = cd_res.json()["questions"]
+        self.assertGreaterEqual(len(questions), 2)
+        self.assertTrue(any("atomic" in q["question"] or "select_related" in q["question"] for q in questions))
+
+        eval_res = self.client.post(
+            "/api/v1/orchestration/code-defense/evaluate",
+            json={
+                "tenant_id": "demo-tenant",
+                "target_skill": "Django",
+                "submitted_code": code,
+                "questions": questions,
+                "answers": [
+                    {
+                        "question_id": q["id"],
+                        "answer": "Used transaction.atomic with select_for_update to avoid concurrent race conditions and select_related to join student in one SQL query with institution_id filter.",
+                    }
+                    for q in questions
+                ],
+            },
+        )
+        self.assertEqual(eval_res.status_code, 200)
+        eval_data = eval_res.json()
+        self.assertGreaterEqual(eval_data["overall_score"], 60)
+        self.assertIn(eval_data["recommendation"], ("clear", "human_review"))
+
 
 if __name__ == "__main__":
     unittest.main()

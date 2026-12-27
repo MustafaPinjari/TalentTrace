@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -11,19 +12,28 @@ from rest_framework.views import APIView
 from audit.models import AuditEvent
 from competencies.models import SkillCompetency
 from config.agent_client import call_agent_endpoint
+from notifications.models import Notification
+from notifications.service import dispatch_notification
 from students.models import StudentProfile
 from tenants.models import MembershipRole
 from tenants.permission_codes import role_has_permission
 from tenants.permissions import HasPermissionCode
 from tenants.scoping import TenantScopedViewMixin
 
-from .models import DriveApplication, PlacementDrive
+from .models import DriveApplication, InterviewRound, PlacementDrive, PlacementOffer
+from .reports import build_csv_bytes, build_institution_reports, build_xlsx_bytes
 from .serializers import (
     DriveApplicationSerializer,
     HumanDecisionSerializer,
+    InterviewActionSerializer,
+    InterviewRoundSerializer,
+    InterviewScheduleSerializer,
+    OfferActionSerializer,
+    OfferCreateSerializer,
     PlacementDriveCreateSerializer,
     PlacementDriveSerializer,
     PlacementDriveUpdateSerializer,
+    PlacementOfferSerializer,
 )
 
 
@@ -361,6 +371,15 @@ class HumanPlacementDecisionView(TenantScopedViewMixin, APIView):
         application.decided_at = timezone.now()
         application.save()
 
+        if application.human_decision == DriveApplication.HumanDecision.APPROVED:
+            from badges.engine import evaluate_badges_for_student
+
+            evaluate_badges_for_student(
+                institution=membership.institution,
+                student=application.student,
+                actor=request.user,
+            )
+
         AuditEvent.record(
             institution=membership.institution,
             actor=request.user,
@@ -453,3 +472,366 @@ class JobAnalysisView(TenantScopedViewMixin, APIView):
                 "inference_mode": "deterministic_dev_adapter",
             }
         return Response(agent_res)
+
+
+class InterviewRoundListCreateView(TenantScopedViewMixin, APIView):
+    """Lists role-scoped interview rounds or schedules a round for an approved candidate."""
+
+    permission_by_method = {
+        "GET": "placement.interview.view",
+        "POST": "placement.interview.manage",
+    }
+    permission_classes = [IsAuthenticated, HasPermissionCode]
+    serializer_class = InterviewRoundSerializer
+    recruiter_filter = {
+        "student__is_recruiter_visible": True,
+        "application__human_decision": DriveApplication.HumanDecision.APPROVED,
+    }
+
+    @extend_schema(operation_id="v1_placements_interviews_list")
+    def get(self, request, institution_id):
+        membership = self.get_verified_membership()
+        qs = InterviewRound.objects.select_related("application", "drive", "student", "student__user")
+        scoped = self.scope_queryset(qs)
+        if membership.role == MembershipRole.RECRUITER:
+            scoped = scoped.filter(
+                Q(drive__created_by=request.user) | Q(drive__is_recruiter_visible=True)
+            )
+        return Response(self.serializer_class(scoped, many=True).data)
+
+    @extend_schema(operation_id="v1_placements_interviews_create")
+    def post(self, request, institution_id):
+        membership = self.get_verified_membership()
+        ser = InterviewScheduleSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+
+        application = get_object_or_404(
+            DriveApplication.objects.select_related("drive", "student", "student__user"),
+            id=data["application_id"],
+            institution_id=membership.institution_id,
+        )
+        if application.human_decision != DriveApplication.HumanDecision.APPROVED:
+            return Response(
+                {"detail": "Candidate must have human_decision=approved before scheduling interviews."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if membership.role == MembershipRole.RECRUITER and application.drive.created_by_id != request.user.id:
+            raise PermissionDenied("Recruiters can only schedule interviews for their own drives.")
+
+        now_iso = timezone.now().isoformat()
+        interview = InterviewRound.objects.create(
+            institution=membership.institution,
+            application=application,
+            drive=application.drive,
+            student=application.student,
+            round_number=data["round_number"],
+            stage=data["stage"],
+            scheduled_at=data["scheduled_at"],
+            duration_minutes=data["duration_minutes"],
+            location_or_link=data["location_or_link"],
+            interviewer_name=data["interviewer_name"],
+            interviewer_email=data["interviewer_email"],
+            notes=data["notes"],
+            created_by=request.user,
+            history=[{"event": "scheduled", "by": request.user.email, "at": now_iso}],
+        )
+        dispatch_notification(
+            institution=membership.institution,
+            recipient=application.student.user,
+            category=Notification.Category.INTERVIEW,
+            title=f"Interview Scheduled: {application.drive.company_name} (Round {interview.round_number})",
+            body=f"{interview.stage} interview with {interview.interviewer_name} scheduled at {interview.scheduled_at.isoformat()}.",
+            entity_type="InterviewRound",
+            entity_id=str(interview.id),
+            idempotency_key=f"iv-sched:{interview.id}",
+        )
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action="placement.interview_scheduled",
+            entity_type="InterviewRound",
+            entity_id=str(interview.id),
+            summary=f"Scheduled Round {interview.round_number} ({interview.stage}) for {application.student.enrollment_number}",
+        )
+        return Response(self.serializer_class(interview).data, status=status.HTTP_201_CREATED)
+
+
+class InterviewRoundDetailView(TenantScopedViewMixin, APIView):
+    """Updates, reschedules, cancels, or submits technical evaluation for an interview round."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("placement.interview.manage")]
+    serializer_class = InterviewRoundSerializer
+
+    @extend_schema(operation_id="v1_placements_interviews_update")
+    def patch(self, request, institution_id, interview_id):
+        membership = self.get_verified_membership()
+        interview = get_object_or_404(
+            InterviewRound.objects.select_related("drive", "student", "student__user"),
+            id=interview_id,
+            institution_id=membership.institution_id,
+        )
+        if membership.role == MembershipRole.RECRUITER and interview.drive.created_by_id != request.user.id:
+            raise PermissionDenied("Recruiters can only update interviews for their own drives.")
+
+        ser = InterviewActionSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+
+        event_label = data.get("status") or "updated"
+        for field in (
+            "status",
+            "scheduled_at",
+            "location_or_link",
+            "notes",
+            "technical_score",
+            "recommendation",
+            "feedback",
+        ):
+            if field in data:
+                setattr(interview, field, data[field])
+
+        hist = list(interview.history or [])
+        hist.append({"event": event_label, "by": request.user.email, "at": timezone.now().isoformat()})
+        interview.history = hist
+        interview.save()
+
+        if event_label in {"rescheduled", "cancelled", "completed"}:
+            dispatch_notification(
+                institution=membership.institution,
+                recipient=interview.student.user,
+                category=Notification.Category.INTERVIEW,
+                title=f"Interview {event_label.capitalize()}: {interview.drive.company_name}",
+                body=f"Round {interview.round_number} ({interview.stage}) status updated to {interview.status}.",
+                entity_type="InterviewRound",
+                entity_id=str(interview.id),
+                idempotency_key=f"iv-{event_label}:{interview.id}:{len(hist)}",
+            )
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action=f"placement.interview_{event_label}",
+            entity_type="InterviewRound",
+            entity_id=str(interview.id),
+            summary=f"Interview Round {interview.round_number} {event_label} ({interview.recommendation})",
+        )
+        return Response(self.serializer_class(interview).data)
+
+
+class PlacementOfferListCreateView(TenantScopedViewMixin, APIView):
+    """Lists confidential role-scoped offers or drafts a new placement offer."""
+
+    permission_by_method = {
+        "GET": "placement.offer.view",
+        "POST": "placement.offer.manage",
+    }
+    permission_classes = [IsAuthenticated, HasPermissionCode]
+    serializer_class = PlacementOfferSerializer
+    recruiter_filter = {"student__is_recruiter_visible": True}
+
+    @extend_schema(operation_id="v1_placements_offers_list")
+    def get(self, request, institution_id):
+        membership = self.get_verified_membership()
+        qs = PlacementOffer.objects.select_related("drive", "student", "student__user")
+        scoped = self.scope_queryset(qs)
+        if membership.role == MembershipRole.RECRUITER:
+            scoped = scoped.filter(Q(offered_by=request.user) | Q(drive__created_by=request.user))
+        elif membership.role == MembershipRole.STUDENT:
+            scoped = scoped.filter(
+                status__in=[
+                    PlacementOffer.Status.RELEASED,
+                    PlacementOffer.Status.ACCEPTED,
+                    PlacementOffer.Status.REJECTED,
+                    PlacementOffer.Status.WITHDRAWN,
+                ]
+            )
+        return Response(self.serializer_class(scoped, many=True).data)
+
+    @extend_schema(operation_id="v1_placements_offers_create")
+    def post(self, request, institution_id):
+        membership = self.get_verified_membership()
+        ser = OfferCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+
+        application = get_object_or_404(
+            DriveApplication.objects.select_related("drive", "student", "student__user"),
+            id=data["application_id"],
+            institution_id=membership.institution_id,
+        )
+        if application.human_decision != DriveApplication.HumanDecision.APPROVED:
+            return Response(
+                {"detail": "Offers can only be created for T&P-approved applications."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if membership.role == MembershipRole.RECRUITER and application.drive.created_by_id != request.user.id:
+            raise PermissionDenied("Recruiters can only issue offers on their own drives.")
+
+        initial_status = (
+            PlacementOffer.Status.PENDING_APPROVAL
+            if membership.role == MembershipRole.RECRUITER
+            else PlacementOffer.Status.RELEASED
+        )
+        now_iso = timezone.now().isoformat()
+        offer = PlacementOffer.objects.create(
+            institution=membership.institution,
+            application=application,
+            drive=application.drive,
+            student=application.student,
+            role_title=data["role_title"] or application.drive.role_title,
+            compensation_lpa=data["compensation_lpa"],
+            compensation_details=data["compensation_details"],
+            joining_date=data.get("joining_date"),
+            expires_at=data.get("expires_at"),
+            status=initial_status,
+            offered_by=request.user,
+            approved_by=request.user if initial_status == PlacementOffer.Status.RELEASED else None,
+            decision_notes=data["decision_notes"],
+            status_history=[{"status": initial_status, "by": request.user.email, "at": now_iso}],
+        )
+        if initial_status == PlacementOffer.Status.RELEASED:
+            dispatch_notification(
+                institution=membership.institution,
+                recipient=application.student.user,
+                category=Notification.Category.OFFER,
+                title=f"Placement Offer Released: {application.drive.company_name}",
+                body=f"Offer for {offer.role_title} ({offer.compensation_lpa}) has been released.",
+                entity_type="PlacementOffer",
+                entity_id=str(offer.id),
+                idempotency_key=f"offer-rel:{offer.id}",
+            )
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action="placement.offer_created",
+            entity_type="PlacementOffer",
+            entity_id=str(offer.id),
+            summary=f"Created offer for {application.student.enrollment_number} ({offer.status})",
+        )
+        return Response(self.serializer_class(offer).data, status=status.HTTP_201_CREATED)
+
+
+class PlacementOfferActionView(TenantScopedViewMixin, APIView):
+    """Handles TPO offer approval/release, student acceptance/rejection, and offer withdrawal."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("placement.offer.view")]
+    serializer_class = PlacementOfferSerializer
+
+    @extend_schema(operation_id="v1_placements_offer_action")
+    def post(self, request, institution_id, offer_id):
+        membership = self.get_verified_membership()
+        offer = get_object_or_404(
+            PlacementOffer.objects.select_related("drive", "student", "student__user"),
+            id=offer_id,
+            institution_id=membership.institution_id,
+        )
+        ser = OfferActionSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        action = ser.validated_data["action"]
+        notes = ser.validated_data["notes"]
+        now = timezone.now()
+
+        if action in {"accept", "reject"}:
+            if membership.role != MembershipRole.STUDENT or offer.student.user_id != request.user.id:
+                raise PermissionDenied("Only the recipient student can accept or reject an offer.")
+            if offer.status != PlacementOffer.Status.RELEASED:
+                return Response(
+                    {"detail": "Only released offers can be accepted or declined."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            offer.status = (
+                PlacementOffer.Status.ACCEPTED
+                if action == "accept"
+                else PlacementOffer.Status.REJECTED
+            )
+            offer.responded_at = now
+        elif action == "approve_and_release":
+            if not role_has_permission(membership.role, "placement.application.review"):
+                raise PermissionDenied("Only authorized T&P Officers can approve and release offers.")
+            offer.status = PlacementOffer.Status.RELEASED
+            offer.approved_by = request.user
+        elif action == "submit_for_approval":
+            if not role_has_permission(membership.role, "placement.offer.manage"):
+                raise PermissionDenied("Permission required to submit offer for approval.")
+            offer.status = PlacementOffer.Status.PENDING_APPROVAL
+        elif action == "withdraw":
+            if not role_has_permission(membership.role, "placement.offer.manage"):
+                raise PermissionDenied("Permission required to withdraw offer.")
+            if membership.role == MembershipRole.RECRUITER and offer.offered_by_id != request.user.id:
+                raise PermissionDenied("Recruiters can only withdraw offers they created.")
+            offer.status = PlacementOffer.Status.WITHDRAWN
+
+        if notes:
+            offer.decision_notes = notes
+        hist = list(offer.status_history or [])
+        hist.append({"status": offer.status, "by": request.user.email, "at": now.isoformat(), "notes": notes})
+        offer.status_history = hist
+        offer.save()
+
+        if offer.status == PlacementOffer.Status.RELEASED:
+            dispatch_notification(
+                institution=membership.institution,
+                recipient=offer.student.user,
+                category=Notification.Category.OFFER,
+                title=f"Placement Offer Released: {offer.drive.company_name}",
+                body=f"Offer for {offer.role_title} ({offer.compensation_lpa}) is ready for your response.",
+                entity_type="PlacementOffer",
+                entity_id=str(offer.id),
+                idempotency_key=f"offer-rel:{offer.id}",
+            )
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action=f"placement.offer_{offer.status}",
+            entity_type="PlacementOffer",
+            entity_id=str(offer.id),
+            summary=f"Offer {offer.role_title} for {offer.student.enrollment_number} transitioned to {offer.status}",
+        )
+        return Response(self.serializer_class(offer).data)
+
+
+class PlacementReportsView(TenantScopedViewMixin, APIView):
+    """Institutional placement, competency readiness, assessment, and outcome reporting."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("report.view")]
+
+    @extend_schema(operation_id="v1_placements_reports")
+    def get(self, request, institution_id):
+        membership = self.get_verified_membership()
+        report_type = (request.query_params.get("type") or "summary").strip().lower()
+        return Response(build_institution_reports(membership.institution_id, report_type))
+
+
+class PlacementReportExportView(TenantScopedViewMixin, APIView):
+    """Exports authorized institutional reports in genuine CSV or OpenXML XLSX formats."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("report.export")]
+
+    @extend_schema(operation_id="v1_placements_reports_export")
+    def get(self, request, institution_id):
+        membership = self.get_verified_membership()
+        report_type = (request.query_params.get("type") or "summary").strip().lower()
+        export_format = (request.query_params.get("export_format") or "csv").strip().lower()
+        report = build_institution_reports(membership.institution_id, report_type)
+
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action="report.exported",
+            entity_type="Institution",
+            entity_id=str(membership.institution_id),
+            summary=f"Exported '{report_type}' institutional report as {export_format.upper()}",
+        )
+        if export_format == "xlsx":
+            payload = build_xlsx_bytes(report_type, report["headers"], report["rows"])
+            response = HttpResponse(
+                payload,
+                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+            response["Content-Disposition"] = f'attachment; filename="talenttrace_{report_type}.xlsx"'
+            return response
+
+        payload = build_csv_bytes(report["headers"], report["rows"])
+        response = HttpResponse(payload, content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="talenttrace_{report_type}.csv"'
+        return response

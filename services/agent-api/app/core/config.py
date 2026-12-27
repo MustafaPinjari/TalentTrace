@@ -13,7 +13,9 @@ class Settings(BaseSettings):
     core_api_base_url: str = "http://localhost:8000/api/v1"
     llm_provider: str = "openai"
     llm_api_key: str = ""
+    llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
+    prompt_version: str = "2026.12.v1"
 
     model_config = SettingsConfigDict(
         env_file=".env",

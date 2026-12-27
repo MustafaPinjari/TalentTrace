@@ -1,8 +1,10 @@
 from django.urls import path
 
 from .views import (
+    CompetencyAppealView,
     CompetencyHistoryListView,
     CompetencyListCreateView,
+    CompetencyReviewView,
     CompetencyTaxonomyListCreateView,
     SkillGapAnalysisView,
 )
@@ -14,6 +16,16 @@ urlpatterns = [
         "institutions/<uuid:institution_id>/competencies/",
         CompetencyListCreateView.as_view(),
         name="competency-list-create",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/competencies/<uuid:competency_id>/appeal/",
+        CompetencyAppealView.as_view(),
+        name="competency-appeal",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/competencies/<uuid:competency_id>/review/",
+        CompetencyReviewView.as_view(),
+        name="competency-review",
     ),
     path(
         "institutions/<uuid:institution_id>/competencies/taxonomy/",

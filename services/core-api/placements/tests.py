@@ -143,3 +143,94 @@ class PlacementWorkflowAndGovernanceTests(TestCase):
             valid, count = AuditEvent.verify_chain(self.inst.id)
         self.assertTrue(valid)
         self.assertGreaterEqual(count, 4)
+
+        # 9. Phase 3D: Schedule Interview Round, Record Feedback, Create & Release Offer, Accept Offer, Export CSV/XLSX
+        iv_res = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/interviews/",
+            {
+                "application_id": app_id,
+                "round_number": 1,
+                "stage": "technical",
+                "scheduled_at": "2026-12-30T10:00:00Z",
+                "duration_minutes": 45,
+                "interviewer_name": "Recruiter Panel",
+                "location_or_link": "Meet Room 1",
+            },
+            format="json",
+        )
+        self.assertEqual(iv_res.status_code, status.HTTP_201_CREATED)
+        iv_id = iv_res.data["id"]
+
+        fb_res = self.client.patch(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/interviews/{iv_id}/",
+            {
+                "status": "completed",
+                "technical_score": 91,
+                "recommendation": "strong_yes",
+                "feedback": "Strong Django query optimization and transaction safety understanding.",
+            },
+            format="json",
+        )
+        self.assertEqual(fb_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(fb_res.data["status"], "completed")
+
+        # Recruiter creates offer -> starts pending_approval
+        offer_res = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/offers/",
+            {
+                "application_id": app_id,
+                "compensation_lpa": "16 LPA",
+                "compensation_details": "Fixed 14 + 2 bonus",
+            },
+            format="json",
+        )
+        self.assertEqual(offer_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(offer_res.data["status"], "pending_approval")
+        offer_id = offer_res.data["id"]
+
+        # Recruiter cannot self-approve & release offer (403)
+        rec_rel = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/offers/{offer_id}/action/",
+            {"action": "approve_and_release"},
+            format="json",
+        )
+        self.assertEqual(rec_rel.status_code, status.HTTP_403_FORBIDDEN)
+
+        # TPO approves & releases offer
+        self.client.force_authenticate(user=self.officer_user)
+        tpo_rel = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/offers/{offer_id}/action/",
+            {"action": "approve_and_release", "notes": "Approved for campus release"},
+            format="json",
+        )
+        self.assertEqual(tpo_rel.status_code, status.HTTP_200_OK)
+        self.assertEqual(tpo_rel.data["status"], "released")
+
+        # Student accepts offer -> standing becomes placed
+        self.client.force_authenticate(user=self.student_user)
+        stu_acc = self.client.post(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/offers/{offer_id}/action/",
+            {"action": "accept", "notes": "Excited to join!"},
+            format="json",
+        )
+        self.assertEqual(stu_acc.status_code, status.HTTP_200_OK)
+        self.assertEqual(stu_acc.data["status"], "accepted")
+
+        # Reports & CSV/XLSX exports (TPO allowed, Student blocked)
+        stu_rep = self.client.get(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/reports/export/?type=offers&export_format=csv"
+        )
+        self.assertEqual(stu_rep.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.officer_user)
+        csv_res = self.client.get(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/reports/export/?type=offers&export_format=csv"
+        )
+        self.assertEqual(csv_res.status_code, status.HTTP_200_OK)
+        self.assertIn("16 LPA", csv_res.content.decode("utf-8"))
+
+        xlsx_res = self.client.get(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/reports/export/?type=offers&export_format=xlsx"
+        )
+        self.assertEqual(xlsx_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(xlsx_res.content[:2], b"PK")

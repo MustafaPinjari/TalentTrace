@@ -36,16 +36,29 @@ import {
   Input,
 } from "@/components/ui/Primitives";
 import { EvidenceVaultWorkspace } from "@/features/evidence/EvidenceVaultWorkspace";
+import { StudentAssessmentHub } from "@/features/assessments/StudentAssessmentHub";
+import { AchievementBadgesGallery } from "@/features/badges/AchievementBadgesGallery";
+import {
+  InterviewAndOfferPanel,
+  NotificationsPanel,
+} from "@/features/placement/Phase3SharedPanels";
 import { StudentOnboardingAndProfilePanel } from "@/features/student/StudentOnboardingAndProfilePanel";
 import { ApiClientError } from "@/lib/api-client";
 import { tenantService } from "@/services/talenttrace";
 import type {
+  AssessmentAssignment,
   AssessmentAttempt,
+  BadgeCollectionResponse,
+  CompetencyHistoryRecord,
   DashboardOverviewResponse,
   DriveApplication,
   EducationRecord,
   EvidenceArtifact,
+  GitHubStatusResponse,
+  InterviewRound,
+  NotificationItem,
   PlacementDrive,
+  PlacementOffer,
   PracticalAssessment,
   SkillCompetency,
   SkillGapResult,
@@ -69,9 +82,17 @@ export function StudentDashboard({
   const [evidence, setEvidence] = useState<EvidenceArtifact[]>([]);
   const [competencies, setCompetencies] = useState<SkillCompetency[]>([]);
   const [assessments, setAssessments] = useState<PracticalAssessment[]>([]);
+  const [assignments, setAssignments] = useState<AssessmentAssignment[]>([]);
   const [attempts, setAttempts] = useState<AssessmentAttempt[]>([]);
+  const [competencyHistory, setCompetencyHistory] = useState<CompetencyHistoryRecord[]>([]);
   const [drives, setDrives] = useState<PlacementDrive[]>([]);
   const [applications, setApplications] = useState<DriveApplication[]>([]);
+  const [interviews, setInterviews] = useState<InterviewRound[]>([]);
+  const [offers, setOffers] = useState<PlacementOffer[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [githubStatus, setGithubStatus] = useState<GitHubStatusResponse | null>(null);
+  const [badgeCollection, setBadgeCollection] = useState<BadgeCollectionResponse | null>(null);
+  const [badgeScope, setBadgeScope] = useState<"core" | "all">("core");
   const [skillGap, setSkillGap] = useState<SkillGapResult | null>(null);
 
   const [skillName, setSkillName] = useState("");
@@ -95,16 +116,40 @@ export function StudentDashboard({
     setLoading(true);
     setError(null);
     try {
-      const [dash, meProf, eduRows, evs, comps, assmts, atts, drvs, apps] = await Promise.all([
+      const [
+        dash,
+        meProf,
+        eduRows,
+        evs,
+        comps,
+        assmts,
+        assignRows,
+        atts,
+        compHist,
+        drvs,
+        apps,
+        ivRows,
+        offerRows,
+        notifRows,
+        ghStat,
+        badgeRes,
+      ] = await Promise.all([
         tenantService.getDashboard(instId),
         tenantService.getMyStudentProfile(instId).catch(() => null),
         tenantService.listEducation(instId).catch(() => []),
         tenantService.listEvidence(instId),
         tenantService.listCompetencies(instId),
         tenantService.listAssessments(instId),
+        tenantService.listAssignments(instId).catch(() => []),
         tenantService.listAttempts(instId),
+        tenantService.listCompetencyHistory(instId).catch(() => []),
         tenantService.listDrives(instId),
         tenantService.listApplications(instId),
+        tenantService.listInterviews(instId).catch(() => []),
+        tenantService.listOffers(instId).catch(() => []),
+        tenantService.listNotifications(instId).catch(() => []),
+        tenantService.getGitHubStatus(instId).catch(() => null),
+        tenantService.getBadgeCollection(instId, { scope: badgeScope }).catch(() => null),
       ]);
       setOverview(dash);
       setProfile(meProf);
@@ -112,15 +157,22 @@ export function StudentDashboard({
       setEvidence(evs);
       setCompetencies(comps);
       setAssessments(assmts);
+      setAssignments(assignRows);
       setAttempts(atts);
+      setCompetencyHistory(compHist);
       setDrives(drvs);
       setApplications(apps);
+      setInterviews(ivRows);
+      setOffers(offerRows);
+      setNotifications(notifRows);
+      setGithubStatus(ghStat);
+      setBadgeCollection(badgeRes);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load student workspace.");
     } finally {
       setLoading(false);
     }
-  }, [instId]);
+  }, [instId, badgeScope]);
 
   useEffect(() => {
     let active = true;
@@ -288,15 +340,27 @@ export function StudentDashboard({
       ) : null}
 
       {activeTab === "profile" ? (
-        <StudentOnboardingAndProfilePanel
-          instId={instId}
-          profile={profile}
-          education={education}
-          onProfileUpdated={setProfile}
-          onRefresh={refresh}
-          onNotify={notify}
-          onFail={fail}
-        />
+        <div className="space-y-6">
+          <StudentOnboardingAndProfilePanel
+            instId={instId}
+            profile={profile}
+            education={education}
+            onProfileUpdated={setProfile}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
+          <AchievementBadgesGallery
+            instId={instId}
+            role="student"
+            collection={badgeCollection}
+            scope={badgeScope}
+            onScopeChange={setBadgeScope}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
+        </div>
       ) : null}
 
       {activeTab === "evidence" ? (
@@ -490,6 +554,17 @@ export function StudentDashboard({
 
       {activeTab === "assessments" ? (
         <div className="space-y-6">
+          <StudentAssessmentHub
+            instId={instId}
+            competencies={competencies}
+            assignments={assignments}
+            attempts={attempts}
+            history={competencyHistory}
+            githubStatus={githubStatus}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
           <Panel
             title="Available Practical Assessments"
             subtitle="Complete hands-on evaluation prompts to strengthen verified skills."
@@ -675,18 +750,26 @@ export function StudentDashboard({
               />
             )}
           </Panel>
+
+          <InterviewAndOfferPanel
+            instId={instId}
+            role="student"
+            applications={applications}
+            interviews={interviews}
+            offers={offers}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
         </div>
       ) : null}
 
       {activeTab === "notifications" ? (
-        <UnimplementedCapabilityNotice
-          title="Student Notifications Feed"
-          status="PLANNED"
-          description="Real-time verification alerts, placement drive invitations, and interview notifications are scheduled to run over RabbitMQ domain events."
-          dependencies={[
-            "RabbitMQ outbox consumer workers",
-            "Notification preference model per InstitutionMembership",
-          ]}
+        <NotificationsPanel
+          instId={instId}
+          notifications={notifications}
+          onRefresh={refresh}
+          onFail={fail}
         />
       ) : null}
 

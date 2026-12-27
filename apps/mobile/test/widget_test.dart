@@ -155,4 +155,59 @@ void main() {
     expect(find.text('CONSENT-SCOPED RECRUITER WORKSPACE'), findsOneWidget);
     expect(find.text('Consented & Officer-Approved Talent Pool'), findsOneWidget);
   });
+
+  testWidgets('Phase 3 mobile challenges, notifications, and placement offer acceptance work in Demo Mode', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: TalentTraceApp(allowRuntimeFontFetch: false),
+      ),
+    );
+
+    await tester.tap(find.text('Enter Workspace & Sign In'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Demo Student'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Demo Student'));
+    await tester.pumpAndSettle();
+
+    // Notifications bell opens feed
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Notifications Feed'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Notifications Feed'))).pop();
+    await tester.pumpAndSettle();
+
+    // Skills tab renders randomized verification challenges
+    await tester.tap(find.text('Skills'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('Skill Competency Matrix'), const Offset(0, -450));
+    await tester.pumpAndSettle();
+    expect(find.text('Randomized Verification Challenges'), findsOneWidget);
+
+    // Drives tab renders interview schedule & offer acceptance
+    await tester.tap(find.text('Drives'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Accept Offer'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('Accept Offer'));
+    await tester.pumpAndSettle();
+    expect(find.text('accepted'), findsOneWidget);
+
+    // Profile tab renders real Achievement Badges (Technical, Achievement, Milestone)
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('Recruiter Consent Active'), const Offset(0, -450));
+    await tester.pumpAndSettle();
+    expect(find.text('Achievement Badges'), findsOneWidget);
+    expect(find.text('Python Expert'), findsOneWidget);
+  });
 }

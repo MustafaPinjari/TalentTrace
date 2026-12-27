@@ -1,4 +1,5 @@
 import '../../models/auth_models.dart';
+import '../../models/badge_models.dart';
 
 class DemoRoleSnapshot {
   const DemoRoleSnapshot({
@@ -505,12 +506,12 @@ class MobileDemoData {
               ModuleStatusEntry(
                 key: 'interview_pipeline',
                 label: 'Interview Pipeline Workflow',
-                status: 'DOCUMENTED_NOT_IMPLEMENTED',
+                status: 'IMPLEMENTED_AND_TESTED',
               ),
               ModuleStatusEntry(
                 key: 'offers_analytics',
                 label: 'Offers & Hiring Analytics',
-                status: 'PLANNED',
+                status: 'IMPLEMENTED_AND_TESTED',
               ),
             ],
           ),
@@ -557,14 +558,14 @@ class MobileDemoData {
                 status: 'IMPLEMENTED_AND_TESTED',
               ),
               ModuleStatusEntry(
-                key: 'ai_governance',
-                label: 'AI Governance Policy Controls',
-                status: 'SCAFFOLDED',
+                key: 'reporting_exports',
+                label: 'Institutional CSV/XLSX Reporting & Ops Queue',
+                status: 'IMPLEMENTED_AND_TESTED',
               ),
               ModuleStatusEntry(
                 key: 'branches',
                 label: 'Branches & Departments Management',
-                status: 'PLANNED',
+                status: 'IMPLEMENTED_AND_TESTED',
               ),
             ],
           ),
@@ -588,5 +589,244 @@ class MobileDemoData {
           ],
         );
     }
+  }
+
+  static List<MobileAssignmentItem> studentAssignments(String institutionId) {
+    return const [
+      MobileAssignmentItem(
+        id: 'demo-assign-django-1',
+        targetSkill: 'Django',
+        difficulty: 'intermediate',
+        status: 'pending',
+        attemptsUsed: 0,
+        maxAttempts: 3,
+        timeLimitSeconds: 900,
+      ),
+      MobileAssignmentItem(
+        id: 'demo-assign-pg-1',
+        targetSkill: 'PostgreSQL',
+        difficulty: 'intermediate',
+        status: 'completed',
+        attemptsUsed: 1,
+        maxAttempts: 3,
+        timeLimitSeconds: 900,
+      ),
+    ];
+  }
+
+  static List<MobileAttemptItem> studentAttempts(String institutionId) {
+    return const [
+      MobileAttemptItem(
+        id: 'demo-att-1',
+        assessmentTitle: 'PostgreSQL RLS & Composite FK Verification',
+        status: 'passed',
+        score: 91,
+        deterministicScore: 91,
+        plagiarismScore: 4,
+        integrityStatus: 'clean',
+        questionSnapshot: [],
+        codeDefenseQuestions: [],
+      ),
+    ];
+  }
+
+  static List<MobileInterviewItem> studentInterviews(String institutionId) {
+    return const [
+      MobileInterviewItem(
+        id: 'demo-iv-1',
+        driveTitle: 'NexaScale Labs — Platform Reliability Engineer',
+        stage: 'technical',
+        scheduledAt: '2026-12-29 11:00 IST',
+        interviewerName: 'Vikram Rao',
+        status: 'scheduled',
+        recommendation: 'pending',
+      ),
+    ];
+  }
+
+  static List<MobileOfferItem> studentOffers(String institutionId) {
+    return const [
+      MobileOfferItem(
+        id: 'demo-offer-1',
+        companyName: 'FinGrid Technologies',
+        roleTitle: 'Graduate Backend Engineer',
+        compensationLpa: '16 LPA',
+        status: 'released',
+      ),
+    ];
+  }
+
+  static List<MobileNotificationItem> notifications(String institutionId) {
+    return const [
+      MobileNotificationItem(
+        id: 'demo-notif-1',
+        title: 'Django Verification Challenge Assigned',
+        body: 'Randomized practical assessment ready (3 attempts allowed, 15 min timer).',
+        category: 'assessment',
+        isRead: false,
+      ),
+      MobileNotificationItem(
+        id: 'demo-notif-2',
+        title: 'Released Offer: FinGrid Technologies',
+        body: 'T&P Officer approved & released your 16 LPA Graduate Backend Engineer offer.',
+        category: 'offer',
+        isRead: false,
+      ),
+    ];
+  }
+
+  static MobileGitHubStatus githubStatus(String institutionId) {
+    return const MobileGitHubStatus(
+      oauthConfigured: false,
+      username: 'aarav-dev-demo',
+      repositoriesCount: 2,
+    );
+  }
+
+  static MobileBadgeCollection studentBadges(String institutionId) {
+    return const MobileBadgeCollection(
+      earned: [
+        MobileBadgeAward(
+          id: 'demo-aw-python',
+          badgeSlug: 'python-expert',
+          badgeName: 'Python Expert',
+          description: 'Demonstrated production-grade Python engineering through practical testing and human verification.',
+          category: 'Programming',
+          badgeGroup: 'technical',
+          mobileAsset: 'assets/images/badges/python-expert.png',
+          rarity: 'rare',
+          unlockCriteria: 'Pass a Python practical assessment and obtain T&P Officer verification for Python.',
+          verificationRequirement: 'Verified Python competency + Passed practical assessment',
+          isCore22: true,
+          status: 'earned',
+          verificationCode: 'demo-code-python-001',
+          awardReason: 'Passed practical assessment (92/100) + verified Python competency.',
+          earnedAt: '2026-12-20T10:30:00Z',
+        ),
+        MobileBadgeAward(
+          id: 'demo-aw-pg',
+          badgeSlug: 'postgresql-pro',
+          badgeName: 'PostgreSQL Pro',
+          description: 'Verified expertise in relational schema constraints, indexing, and Row-Level Security policies.',
+          category: 'Database',
+          badgeGroup: 'technical',
+          mobileAsset: 'assets/images/badges/postgresql-pro.png',
+          rarity: 'rare',
+          unlockCriteria: 'Obtain T&P Officer verification for the PostgreSQL competency.',
+          verificationRequirement: 'Verified PostgreSQL competency',
+          isCore22: true,
+          status: 'earned',
+          verificationCode: 'demo-code-pg-003',
+          awardReason: 'Verified PostgreSQL competency (88%).',
+          earnedAt: '2026-12-21T14:15:00Z',
+        ),
+        MobileBadgeAward(
+          id: 'demo-aw-talent',
+          badgeSlug: 'verified-talent',
+          badgeName: 'Verified Talent',
+          description: 'Completed end-to-end evidence validation and earned multiple human-approved competency proofs.',
+          category: 'Verification',
+          badgeGroup: 'achievement',
+          mobileAsset: 'assets/images/badges/verified-talent.png',
+          rarity: 'rare',
+          unlockCriteria: 'Achieve at least 2 human-verified competencies and 1 verified Evidence Vault artifact.',
+          verificationRequirement: '>= 2 Verified Competencies + >= 1 Verified Evidence',
+          isCore22: true,
+          status: 'earned',
+          verificationCode: 'demo-code-talent-008',
+          awardReason: '2 verified skills + verified ledger repository.',
+          earnedAt: '2026-12-22T09:00:00Z',
+        ),
+        MobileBadgeAward(
+          id: 'demo-aw-ass',
+          badgeSlug: 'assessment-passed',
+          badgeName: 'Assessment Passed',
+          description: 'Completed and passed an official T&P-approved practical competency evaluation.',
+          category: 'Assessment',
+          badgeGroup: 'milestone',
+          mobileAsset: 'assets/images/badges/assessment-passed.png',
+          rarity: 'common',
+          unlockCriteria: 'Receive PASSED evaluation status on an official AssessmentAttempt.',
+          verificationRequirement: '>= 1 AssessmentAttempt passed',
+          isCore22: true,
+          status: 'earned',
+          verificationCode: 'demo-code-ass-015',
+          awardReason: 'Passed Tenant Isolation & Permission Guard Challenge.',
+          earnedAt: '2026-12-23T11:20:00Z',
+        ),
+        MobileBadgeAward(
+          id: 'demo-aw-gh',
+          badgeSlug: 'github-verified',
+          badgeName: 'GitHub Verified',
+          description: 'Verified source repository activity and provenance linked to student dossier.',
+          category: 'Source Provenance',
+          badgeGroup: 'milestone',
+          mobileAsset: 'assets/images/badges/github-verified.png',
+          rarity: 'rare',
+          unlockCriteria: 'Verified repository artifact with GitHub handle.',
+          verificationRequirement: 'Verified GitHub repository provenance',
+          isCore22: true,
+          status: 'earned',
+          verificationCode: 'demo-code-gh-021',
+          awardReason: 'Verified Multi-Tenant Placement Ledger API repo.',
+          earnedAt: '2026-12-24T16:40:00Z',
+        ),
+      ],
+      locked: [
+        MobileLockedBadgeProgress(
+          definition: MobileBadgeDefinition(
+            id: 'demo-def-django',
+            slug: 'django-specialist',
+            name: 'Django Specialist',
+            description: 'Mastered multi-tenant Django REST Framework models and permission guards.',
+            category: 'Backend',
+            badgeGroup: 'technical',
+            mobileAsset: 'assets/images/badges/django-specialist.png',
+            unlockCriteria: 'Pass Django practical assessment and obtain T&P Officer verification.',
+            rarity: 'rare',
+            verificationRequirement: 'Verified Django competency + Passed Django assessment',
+            isCore22: true,
+          ),
+          progressPercent: 65,
+          progressDetail: 'Passed challenge; awaiting T&P Officer competency verification.',
+        ),
+        MobileLockedBadgeProgress(
+          definition: MobileBadgeDefinition(
+            id: 'demo-def-five',
+            slug: 'five-skills-verified',
+            name: '5 Skills Verified',
+            description: 'Sustained verified breadth across five distinct human-approved technical competencies.',
+            category: 'Competency Milestone',
+            badgeGroup: 'milestone',
+            mobileAsset: 'assets/images/badges/five-skills-verified.png',
+            unlockCriteria: 'Reach verified status on at least 5 distinct competencies.',
+            rarity: 'legendary',
+            verificationRequirement: '>= 5 distinct Verified Competencies',
+            isCore22: true,
+          ),
+          progressPercent: 40,
+          progressDetail: '2 / 5 distinct verified competencies.',
+        ),
+      ],
+      recentEarned: [
+        MobileBadgeAward(
+          id: 'demo-aw-gh',
+          badgeSlug: 'github-verified',
+          badgeName: 'GitHub Verified',
+          description: 'Verified source repository activity and provenance linked to student dossier.',
+          category: 'Source Provenance',
+          badgeGroup: 'milestone',
+          mobileAsset: 'assets/images/badges/github-verified.png',
+          rarity: 'rare',
+          unlockCriteria: 'Verified repository artifact with GitHub handle.',
+          verificationRequirement: 'Verified GitHub repository provenance',
+          isCore22: true,
+          status: 'earned',
+          verificationCode: 'demo-code-gh-021',
+          awardReason: 'Verified Multi-Tenant Placement Ledger API repo.',
+          earnedAt: '2026-12-24T16:40:00Z',
+        ),
+      ],
+    );
   }
 }

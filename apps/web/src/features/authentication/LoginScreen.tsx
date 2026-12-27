@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ArrowRight,
   Award,
@@ -19,7 +19,8 @@ import { AuthStoryIllustration } from "@/components/illustrations/EditorialArtwo
 import { BrandFooter } from "@/components/layout/BrandFooter";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { Badge, Button, InlineAlert, Input } from "@/components/ui/Primitives";
-import { apiRequest, ApiClientError } from "@/lib/api-client";
+import { useServiceHealth } from "@/hooks/useServiceHealth";
+import { ApiClientError } from "@/lib/api-client";
 import { authService } from "@/services/talenttrace";
 import type { UserProfile } from "@/types/domain";
 
@@ -84,8 +85,7 @@ export function LoginScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [coreStatus, setCoreStatus] = useState<"checking" | "online" | "offline">("checking");
-  const [agentStatus, setAgentStatus] = useState<"checking" | "online" | "offline">("checking");
+  const { coreStatus, agentStatus } = useServiceHealth(!embedded);
 
   if (preselectedEmail && preselectedEmail !== trackedPreselect) {
     setTrackedPreselect(preselectedEmail);
@@ -93,28 +93,6 @@ export function LoginScreen({
     const matched = ROLE_EXPERIENCES.find((r) => r.sampleEmail === preselectedEmail);
     if (matched) setSelectedRoleKey(matched.key);
   }
-
-  useEffect(() => {
-    if (embedded) return;
-    let active = true;
-    apiRequest("/health/", { target: "core" })
-      .then(() => {
-        if (active) setCoreStatus("online");
-      })
-      .catch(() => {
-        if (active) setCoreStatus("offline");
-      });
-    apiRequest("/health", { target: "agent" })
-      .then(() => {
-        if (active) setAgentStatus("online");
-      })
-      .catch(() => {
-        if (active) setAgentStatus("offline");
-      });
-    return () => {
-      active = false;
-    };
-  }, [embedded]);
 
   async function handleLogin(targetEmail: string, targetPassword: string) {
     setSubmitting(true);

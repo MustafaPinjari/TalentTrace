@@ -57,10 +57,15 @@ INSTALLED_APPS = [
     "placements",
     "assessments",
     "audit",
+    "ops",
+    "integrations",
+    "notifications",
+    "badges",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "ops.middleware.CorrelationIdMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -228,6 +233,26 @@ CSRF_TRUSTED_ORIGINS = env.list(
     default=["http://localhost:3000", "http://127.0.0.1:3000"],
 )
 AGENT_API_BASE_URL = env("AGENT_API_BASE_URL", default="http://127.0.0.1:8001")
+ASSESSMENT_RUNNER_BASE_URL = env("ASSESSMENT_RUNNER_BASE_URL", default="http://127.0.0.1:8002")
+ASSESSMENT_RUNNER_SIGNING_KEY = env("ASSESSMENT_RUNNER_SIGNING_KEY", default="")
+if not ASSESSMENT_RUNNER_SIGNING_KEY:
+    ASSESSMENT_RUNNER_SIGNING_KEY = hashlib.sha256(
+        f"{SECRET_KEY}:talenttrace-runner-v1".encode("utf-8")
+    ).hexdigest()
+
+REDIS_URL = env("REDIS_URL", default="")
+GITHUB_CLIENT_ID = env("GITHUB_CLIENT_ID", default="")
+GITHUB_CLIENT_SECRET = env("GITHUB_CLIENT_SECRET", default="")
+GITHUB_REDIRECT_URI = env(
+    "GITHUB_REDIRECT_URI",
+    default="http://localhost:3000/dashboard/student?github_callback=1",
+)
+EMAIL_HOST = env("EMAIL_HOST", default="")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@talenttrace.local")
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [

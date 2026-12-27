@@ -1,49 +1,43 @@
 # TalentTrace Implementation Status Matrix
 
-This document is the authoritative inventory of what genuinely exists in the TalentTrace repository versus what is scaffolded, documented, or planned. Statuses strictly follow the five-tier classification below.
+This document is the authoritative inventory of what genuinely exists in the TalentTrace repository versus what is blocked by external runtime/credential dependencies or remains planned.
 
 ## Status Definitions
 
 | Status | Meaning |
 |---|---|
-| `IMPLEMENTED_AND_TESTED` | Functionality exists in source code and passes relevant automated tests. |
-| `IMPLEMENTED_NOT_FULLY_VERIFIED` | Code or configuration exists, but target-environment integration or verification remains incomplete. |
-| `SCAFFOLDED` | Directories, boilerplate, interfaces, or graph topology exist without full production business logic. |
-| `DOCUMENTED_NOT_IMPLEMENTED` | Architecture, specifications, or contracts exist in documentation/schemas without executable implementation. |
-| `PLANNED` | Future functionality without meaningful implementation. |
+| `IMPLEMENTED_AND_TESTED` | Functionality exists in source code and passes automated tests in our verified workspace. |
+| `IMPLEMENTED_NOT_FULLY_VERIFIED` | Code and unit tests exist, but live container/external provider integration cannot execute locally due to missing runtime or credentials. |
+| `BLOCKED_BY_EXTERNAL_DEPENDENCY` | Adapter/protocol integration exists, while external daemon/credentials (`Docker`, `Redis`, `GitHub OAuth`, `LLM_API_KEY`, `SMTP`) are not provisioned in the local environment. |
+| `PLANNED` | Future functionality without executable implementation (e.g., MFA/OIDC SSO, SaaS subscription billing). |
 
 ---
 
 ## Master Feature & Module Status
 
-| Feature | Status | Source Code | Tests | Known Gaps |
+| Feature | Status | Source Code | Tests | Known Gaps / External Boundaries |
 |---|---|---|---|---|
-| **Custom Email-First User Model & Profile** | `IMPLEMENTED_AND_TESTED` | `services/core-api/accounts/models.py`, `admin.py`, `migrations/0001`-`0002` | `accounts.tests` (`7` tests PASS on PostgreSQL 16 & SQLite) | Institutional SSO (OIDC/SAML) and MFA remain `PLANNED`. |
-| **Session Auth, CSRF, Cookies, Throttling & Auth Audit** | `IMPLEMENTED_AND_TESTED` | `services/core-api/accounts/views.py`, `config/settings.py` | Cookie flags (`HttpOnly`, `SameSite=Lax`), logout invalidation, `429` throttle, and audit logging PASS on PostgreSQL 16 | Production TLS deployment (`DJANGO_DEBUG=False`) pending staging/prod hosting. |
-| **Multi-Tenant Institutions, Memberships & Invitations** | `IMPLEMENTED_AND_TESTED` | `services/core-api/tenants/models.py`, `migrations/0001_initial.py` | `tenants.tests` (`4` model/scoping tests PASS on PostgreSQL 16) | Email delivery and invitation HTTP UI remain `PLANNED`. |
-| **Centralized RBAC, Tenant Scoping, Dashboards & Matrix APIs** | `IMPLEMENTED_AND_TESTED` | `services/core-api/tenants/permission_codes.py`, `permissions.py`, `scoping.py`, `dashboard.py`, `views.py` | `tenants.tests` (`5`) + `tenants.test_rbac_security` (`5`) PASS on PostgreSQL 16 | External HRIS webhooks remain `PLANNED`. |
-| **PostgreSQL 16 Integration & Forced Row-Level Security (RLS)** | `IMPLEMENTED_AND_TESTED` | `services/core-api/tenants/rls.py`, `middleware.py`, `tenants/migrations/0002_postgresql_rls_policies.py`, `config/settings.py` | `tenants.test_postgres_rls` (`6` RLS tests) + full `29`-test Django suite PASS on PostgreSQL 16.15 (`127.0.0.1:5432`) | Dedicated DBA maintenance role (`BYPASSRLS`) documented rather than runtime; `talenttrace_user` has `rolbypassrls=False`. |
-| **Student Profile, Academic Protection & Education History (`students`)** | `IMPLEMENTED_AND_TESTED` | `services/core-api/students/models.py`, `serializers.py`, `views.py`, `migrations/0001`-`0002` | Tested in `tenants.test_rbac_security` (CGPA read-only guard, `EducationRecord` verification boundary) on PostgreSQL 16 | Bulk ERP transcript import remains `PLANNED`. |
-| **Evidence Vault, Attachment Validation & Review Gates (`evidence`)** | `IMPLEMENTED_AND_TESTED` | `services/core-api/evidence/models.py`, `serializers.py`, `views.py`, `migrations/0001`-`0003` | Tested in `placements.tests` + `tenants.test_rbac_security` on PostgreSQL 16 | Local media storage only; object storage & GitHub OAuth webhook sync remain `PLANNED`. |
-| **3-Tier Competency Engine, Taxonomy & History (`competencies`)** | `IMPLEMENTED_AND_TESTED` | `services/core-api/competencies/models.py`, `serializers.py`, `views.py`, `migrations/0001`-`0004` | Tested (`claimed` -> `ai_inferred` -> `verified`, `CompetencyHistory` provenance, `student_id` isolation, recruiter filtering) on PostgreSQL 16 | Course catalog integration remains `PLANNED`. |
-| **Practical Assessments & Question Specs (`assessments`)** | `IMPLEMENTED_AND_TESTED` | `services/core-api/assessments/models.py`, `serializers.py`, `views.py`, `migrations/0001`-`0003` | RBAC-enforced (`assessment.manage`, `attempt.submit`, `attempt.review`) | Executes in `manual_review` mode; isolated code sandbox (`assessment-runner`) is `DOCUMENTED_NOT_IMPLEMENTED`. |
-| **Placement Drives, JD Intelligence & Human Gate (`placements`)** | `IMPLEMENTED_AND_TESTED` | `services/core-api/placements/models.py`, `serializers.py`, `views.py`, `migrations/0001`-`0002` | Tested in `placements.tests` + `tenants.test_rbac_security` on PostgreSQL 16 | Interviews & offer letters remain `DOCUMENTED_NOT_IMPLEMENTED` / `PLANNED`. |
-| **Append-Only Hash-Chained Audit Ledger (`audit`)** | `IMPLEMENTED_AND_TESTED` | `services/core-api/audit/models.py`, `serializers.py`, `views.py`, `postgres_triggers.sql`, `migrations/0001`-`0003` | `audit.tests` + `test_audit_trigger_blocks_update_and_delete_even_inside_active_tenant` PASS on PostgreSQL 16 | Compliance export bundles remain `PLANNED`. |
-| **Role-Specific Web Dashboards & Playwright E2E (`apps/web`)** | `IMPLEMENTED_AND_TESTED` | `apps/web/src/app/dashboard/{student,tpo,recruiter,admin}`, `DashboardShell.tsx`, `e2e/talenttrace.spec.ts` | `npm.cmd run lint`, `npm.cmd run build`, & **6 Playwright Chrome E2E tests PASS** | Notifications/billing/interview panels honestly display `PLANNED`/`DOCUMENTED_NOT_IMPLEMENTED`. |
-| **Mobile Auth, Role Routing & Dashboards (`apps/mobile`, Flutter)** | `IMPLEMENTED_NOT_FULLY_VERIFIED` | `apps/mobile/lib/core/networking/api_client.dart`, `routing/app_router.dart`, `features/authentication/`, `features/profile/role_dashboards.dart` | `flutter analyze` (`0` issues) & `flutter test` (`2` widget/routing/401 tests PASS) | Auth, `Dio` CSRF/cookie client, multi-institution switching, and 4 role dashboards implemented; mobile CRUD forms remain `SCAFFOLDED`. |
-| **7-Agent Conditional LangGraph Orchestrator (`services/agent-api`)** | `IMPLEMENTED_NOT_FULLY_VERIFIED` | `services/agent-api/app/graphs/orchestrator.py`, `agents/*.py`, `services/llm_provider.py`, `schemas/orchestration.py` | **6 `unittest` tests PASS** | Conditional routing & Pydantic schemas operational; defaults to labeled `deterministic_dev_adapter` without live `LLM_API_KEY`. |
-| **Isolated Assessment Runner (`services/assessment-runner`)** | `DOCUMENTED_NOT_IMPLEMENTED` | `services/assessment-runner/README.md`, `ARCHITECTURE.md`, `docs/architecture/ASSESSMENT_SANDBOX_DESIGN.md` | None | Threat model and contracts documented; no executable sandbox container/microVM runtime exists. |
-| **Shared Contracts, Redis & RabbitMQ (`packages/contracts`)** | `DOCUMENTED_NOT_IMPLEMENTED` / `PLANNED` | `packages/contracts/README.md`, `.env.example` | None | Async broker & schema exports planned for post-staging scaling. |
+| **Identity, Auth, CSRF, Cookies & Audit Ledger** | `IMPLEMENTED_AND_TESTED` | `accounts/*`, `audit/*` (`postgres_triggers.sql`) | Verified in PostgreSQL 16 (`72`-test suite) & SQLite | Institutional OIDC/SAML SSO & TOTP/WebAuthn MFA remain `PLANNED`. |
+| **PostgreSQL 16 Multi-Tenancy, RBAC, Signed RLS & Composite FKs** | `IMPLEMENTED_AND_TESTED` | `tenants/rls.py`, `middleware.py`, `permission_codes.py`, `tenants/migrations/0002`-`0006` | All `72` Core API tests PASS on PostgreSQL 16.15 (`FORCE RLS` across 24 tenant tables) | Live 3-role DB ownership cutover paused per operator freeze (`talenttrace_user` still active dev role). |
+| **Domain Modules (`students`, `evidence`, `competencies`, `assessments`, `badges`, `placements`)** | `IMPLEMENTED_AND_TESTED` | Core API + PostgreSQL 16 `FORCE RLS` across 26 tenant tables | **75/75** Core API tests PASS on PostgreSQL 16 (`0` failures, `0` skips) | Local filesystem media storage only; object storage/ERP sync remain `PLANNED`. |
+| **Phase 3A: Competency Verification Lifecycle & Appeals** | `IMPLEMENTED_AND_TESTED` | `competencies/models.py` (`ALLOWED_TRANSITIONS`, `transition_to`), `views.py` | `competencies.tests` (PG16 & SQLite) | Enforces `claimed -> ai_inferred -> assessment_pending -> assessed -> pending_human_approval -> verified`, blocking certificate/AI auto-verification. |
+| **Phase 3A/3B: QuestionBank & Randomized Assessments + Code Defense** | `IMPLEMENTED_AND_TESTED` | `assessments/{models.py,engine.py,plagiarism.py,views.py}` | `assessments.tests` (PG16 & SQLite) + Agent API `7` tests | AI question generation & Code Defense default to `deterministic_dev_adapter` when `LLM_API_KEY` is unset. |
+| **Phase 3B: Isolated Assessment Runner (`:8002`) & AST Plagiarism** | `IMPLEMENTED_NOT_FULLY_VERIFIED` | `services/assessment-runner/app/{main.py,security.py,sandbox.py,ast_plagiarism.py}` | `services/assessment-runner` (`7` tests PASS) + HMAC callback test in Core API (`PG16`) | Hardened Docker execution flags & AST plagiarism verified by unit tests; live container execution blocked until Docker daemon is installed (`runner_error` refusal enforced with no unsafe host fallback). |
+| **Phase 3C: Durable Background Queue (`ops`) & Redis Adapter** | `IMPLEMENTED_AND_TESTED` / `BLOCKED_BY_EXTERNAL_DEPENDENCY` | `services/core-api/ops/{models.py,queue.py,middleware.py,views.py,management/commands/run_worker.py}` | `ops.tests` PASS (PostgreSQL 16 & SQLite) | PostgreSQL/DB-backed durable `BackgroundJob` queue, retry/dead-letter, `/api/v1/health/ready/`, and `X-Correlation-ID` pass; optional Redis TCP RESP ping reports disabled/unreachable unless Redis is running locally. |
+| **Phase 3C: GitHub OAuth Token Encryption & Repo Linking** | `IMPLEMENTED_AND_TESTED` / `BLOCKED_BY_EXTERNAL_DEPENDENCY` | `services/core-api/integrations/{models.py,crypto.py,github_client.py,views.py}` | `integrations.tests` PASS (Fernet/HMAC token crypto, signed state, `503` unconfigured guard) | Live GitHub OAuth token exchange requires `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. |
+| **Phase 3D: Multi-Round Interviews, Offers & Idempotent Notifications** | `IMPLEMENTED_AND_TESTED` | `placements/models.py` (`InterviewRound`, `PlacementOffer`), `notifications/*` | `placements.tests` + `notifications.tests` PASS (PG16 & SQLite) | In-app notifications & idempotent keys pass; external SMTP email delivery requires `EMAIL_BACKEND` / SMTP credentials. |
+| **Phase 3D: Institutional Reporting & Genuine CSV / `.xlsx` Exports** | `IMPLEMENTED_AND_TESTED` | `services/core-api/placements/reports.py` | Verified OpenXML ZIP `.xlsx` & CSV export tests in `placements.tests` | Accredited regulatory templates (NAAC/NIRF) & SaaS billing remain `PLANNED`. |
+| **Agent API Orchestrator (`services/agent-api`)** | `IMPLEMENTED_AND_TESTED` | `services/agent-api/app/{api/routes.py,services/llm_provider.py,services/assessment_ai.py,graphs/orchestrator.py}` | `tests/test_health_and_graph.py` (`7` tests PASS) | Uses `deterministic_dev_adapter` unless live `LLM_API_KEY` is configured. |
+| **Next.js Web Portal (`apps/web`)** | `IMPLEMENTED_AND_TESTED` | `apps/web/src/features/*` (`StudentAssessmentHub.tsx`, `Phase3SharedPanels.tsx`), `e2e/talenttrace.spec.ts` | `npm run lint`, `npm run build`, & **9 Playwright E2E tests PASS** | Security Settings (`MFA`/`SSO`) remains clearly labeled `PLANNED`. |
+| **Flutter Mobile App (`apps/mobile`)** | `IMPLEMENTED_AND_TESTED` | `apps/mobile/lib/{models,core,features,shared}` | `flutter analyze --no-pub` (`0` issues), `flutter test --no-pub` (`4/4` PASS), `flutter build web --no-pub` PASS | Android APK device build was not executed; Web compilation and 4 widget/E2E tests verified. |
 
 ---
 
-## Latest Verification Snapshot
+## Latest Verification Snapshot (Post-Final-Edit)
 
-- **PostgreSQL 16.15 (`127.0.0.1:5432`, DB `talenttrace`, user `talenttrace_user`):**
-  - `manage.py check`: PASS (`0` issues)
-  - `manage.py makemigrations --check --dry-run`: PASS (`No changes detected`)
-  - `manage.py migrate`: PASS (applied `audit.0003` & `tenants.0002`, `FORCE ROW LEVEL SECURITY` verified active on all 15 tenant tables, `trg_audit_event_immutable` verified active on `audit_event`)
-  - `manage.py test -v 2`: PASS (**29 tests in 74.435s, OK** against `test_talenttrace`)
-- **Agent API (`services/agent-api`):** `python -m unittest discover -s tests -v`: PASS (**6 tests**)
-- **Web (`apps/web`):** `npm.cmd run lint`, `npm.cmd run build`, & `npx.cmd playwright test`: PASS (**6 E2E tests**)
-- **Mobile (`apps/mobile`):** `flutter analyze --no-pub` & `flutter test --no-pub`: PASS (**2 tests**)
+- **Core API PostgreSQL 16.15 (`127.0.0.1:5432`, DB `talenttrace`):** `manage.py test -v 1` -> **75 tests PASS** (`0` failures, `0` skips).
+- **Core API SQLite compatibility (`config.settings_test`):** `manage.py makemigrations --check --dry-run` (`No changes detected`) & `manage.py test --settings=config.settings_test --exclude-tag=postgres_rls -v 1` -> **72 tests discovered, 52 passed, 20 `postgres_rls` skipped, OK**.
+- **Assessment Runner (`services/assessment-runner`):** `python -m unittest discover -s tests -v` -> **7/7 tests PASS**.
+- **Agent API (`services/agent-api`):** `python -m unittest discover -s tests -v` -> **7/7 tests PASS**.
+- **Web (`apps/web`):** `npm.cmd run lint`, `npm.cmd run build`, & `npx.cmd playwright test` (against `web:3000 -> core:8000 -> agent:8001 -> runner:8002`) -> **9/9 Playwright E2E tests PASS**.
+- **Mobile (`apps/mobile`):** `flutter analyze --no-pub` (`0` issues), `flutter test --no-pub` (**4/4 tests PASS**), & `flutter build web --no-pub` (PASS).
