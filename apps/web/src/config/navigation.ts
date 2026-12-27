@@ -48,7 +48,7 @@ export const ROLE_SIDEBAR_ITEMS: Record<MembershipRole, RoleNavItem[]> = {
     { key: "assessments", label: "Assessments", status: "LIVE", requiredPermission: "assessment.view" },
     { key: "opportunities", label: "Opportunities & Tracker", status: "LIVE", requiredPermission: "placement.drive.view" },
     { key: "notifications", label: "Notifications", status: "LIVE", requiredPermission: "notification.view" },
-    { key: "settings", label: "Security Settings", status: "PLANNED" },
+    { key: "settings", label: "Security Settings", status: "LIVE" },
   ],
   tp_officer: [
     { key: "overview", label: "Overview", status: "LIVE", requiredPermission: "dashboard.view" },

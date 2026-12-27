@@ -13,8 +13,10 @@ import type {
   EvidenceArtifact,
   EvidenceRevision,
   GitHubStatusResponse,
+  InstitutionInvitationRecord,
   InstitutionMembershipRecord,
   InstitutionalReportResponse,
+  MembershipRole,
   InterviewRound,
   NotificationItem,
   OpsStatusResponse,
@@ -121,6 +123,11 @@ export const authService = {
   logout: () =>
     apiRequest<{ detail: string }>("/accounts/logout/", { method: "POST" }),
   me: () => apiRequest<UserProfile>("/accounts/me/"),
+  acceptInvitation: (token: string) =>
+    apiRequest<Record<string, unknown>>("/accounts/invitations/accept/", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
 };
 
 export const tenantService = {
@@ -790,4 +797,141 @@ export const tenantService = {
       earned_at: string;
       verification_requirement: string;
     }>(`/tenants/institutions/${instId}/badges/verify/${verificationCode}/`),
+
+  getMfaStatus: () =>
+    apiRequest<{
+      mfa_enabled: boolean;
+      devices: Array<{ id: string; device_type: string; label: string; is_verified: boolean; last_used_at?: string | null }>;
+      remaining_recovery_codes: number;
+    }>("/accounts/mfa/"),
+  startMfaSetup: (label: string) =>
+    apiRequest<{
+      device_id: string;
+      otpauth_uri: string;
+      manual_secret: string;
+      recovery_codes: string[];
+    }>("/accounts/mfa/", { method: "POST", body: JSON.stringify({ label }) }),
+  verifyMfaSetup: (code: string) =>
+    apiRequest<{ mfa_enabled: boolean }>("/accounts/mfa/verify/", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  disableMfa: (payload: { password?: string; otp_code?: string }) =>
+    apiRequest<{ mfa_enabled: boolean }>("/accounts/mfa/disable/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  requestWebAuthnOptions: (purpose: "register" | "assert" = "register") =>
+    apiRequest<{ challenge_id: string; options: Record<string, unknown> }>(
+      "/accounts/webauthn/options/",
+      { method: "POST", body: JSON.stringify({ purpose }) },
+    ),
+  listSessions: () =>
+    apiRequest<
+      Array<{
+        id: string;
+        session_key_prefix: string;
+        user_agent: string;
+        ip_prefix: string;
+        is_revoked: boolean;
+        is_current: boolean;
+        last_seen_at: string;
+      }>
+    >("/accounts/sessions/"),
+  revokeSession: (sessionId: string) =>
+    apiRequest<{ id: string; is_revoked: boolean }>(
+      `/accounts/sessions/${sessionId}/revoke/`,
+      { method: "POST" },
+    ),
+
+  getBillingOverview: (instId: string) =>
+    apiRequest<{
+      stripe_configured: boolean;
+      subscription: {
+        id: string;
+        plan_code: string;
+        plan_name: string;
+        status: string;
+        monthly_price_cents: number;
+        limits: {
+          max_students: number;
+          max_staff: number;
+          max_assessments_per_month: number;
+          max_ai_calls_per_month: number;
+          max_storage_mb: number;
+        };
+      };
+      usage: {
+        period_ym: string;
+        students_count: number;
+        assessments_count: number;
+        ai_calls_count: number;
+        storage_bytes: number;
+      };
+      available_plans: Array<{ code: string; name: string; monthly_price_cents: number }>;
+    }>(`/tenants/institutions/${instId}/billing/`),
+  switchBillingPlan: (instId: string, plan_code: string) =>
+    apiRequest<{ plan_code: string; status: string }>(
+      `/tenants/institutions/${instId}/billing/`,
+      { method: "PATCH", body: JSON.stringify({ plan_code }) },
+    ),
+
+  listSsoProviders: (instId: string) =>
+    apiRequest<
+      Array<{ id: string; provider_name: string; protocol: string; issuer_url: string; is_active: boolean }>
+    >(`/tenants/institutions/${instId}/sso/providers/`),
+  createSsoProvider: (
+    instId: string,
+    payload: {
+      protocol: "oidc" | "saml2";
+      provider_name: string;
+      issuer_url: string;
+      client_id: string;
+      authorization_endpoint: string;
+    },
+  ) =>
+    apiRequest<Record<string, unknown>>(
+      `/tenants/institutions/${instId}/sso/providers/`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+
+  getSisStatus: (instId: string) =>
+    apiRequest<{
+      connector: Record<string, unknown> | null;
+      runs: Array<{
+        id: string;
+        status: string;
+        records_received: number;
+        records_matched: number;
+        records_updated: number;
+      }>;
+    }>(`/tenants/institutions/${instId}/integrations/sis/`),
+  reconcileSisCsv: (instId: string, csv_data: string, apply_updates: boolean) =>
+    apiRequest<{
+      id: string;
+      status: string;
+      records_received: number;
+      records_matched: number;
+      records_updated: number;
+      discrepancies: Array<Record<string, unknown>>;
+    }>(`/tenants/institutions/${instId}/integrations/sis/reconcile/`, {
+      method: "POST",
+      body: JSON.stringify({ csv_data, apply_updates }),
+    }),
+
+  listInvitations: (instId: string) =>
+    apiRequest<InstitutionInvitationRecord[]>(
+      `/tenants/institutions/${instId}/invitations/`,
+    ),
+  createInvitation: (
+    instId: string,
+    payload: { email: string; role: MembershipRole; ttl_hours?: number },
+  ) =>
+    apiRequest<{
+      invitation: InstitutionInvitationRecord;
+      invite_token: string;
+    }>(`/tenants/institutions/${instId}/invitations/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

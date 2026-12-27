@@ -106,6 +106,7 @@ class StudentBadgeCollectionView(TenantScopedViewMixin, APIView):
                     id=requested_student_id,
                     institution_id=membership.institution_id,
                     is_recruiter_visible=True,
+                    status=StudentProfile.Status.ACTIVE,
                 )
             else:
                 earned_qs = (
@@ -113,6 +114,7 @@ class StudentBadgeCollectionView(TenantScopedViewMixin, APIView):
                         institution_id=membership.institution_id,
                         status=StudentBadgeAward.Status.EARNED,
                         student__is_recruiter_visible=True,
+                        student__status=StudentProfile.Status.ACTIVE,
                     )
                     .select_related("badge", "student", "student__user")
                     .order_by("-earned_at")
@@ -211,6 +213,7 @@ class StudentBadgeCollectionView(TenantScopedViewMixin, APIView):
         facts = _load_student_facts(membership.institution, target_student)
         locked_list = []
         revoked_list = []
+        eligible_count = 0
         for defn in definitions:
             aw = awards_by_badge_id.get(defn.id)
             if aw and aw.status == StudentBadgeAward.Status.EARNED:
@@ -218,10 +221,13 @@ class StudentBadgeCollectionView(TenantScopedViewMixin, APIView):
             if aw and aw.status == StudentBadgeAward.Status.REVOKED:
                 revoked_list.append(StudentBadgeAwardSerializer(aw).data)
                 continue
-            _, pct, detail, _ = evaluate_badge_progress(target_student, defn, facts)
+            eligible, pct, detail, _ = evaluate_badge_progress(target_student, defn, facts)
+            if eligible:
+                eligible_count += 1
             locked_list.append(
                 {
                     "definition": BadgeDefinitionSerializer(defn).data,
+                    "eligible": bool(eligible),
                     "progress_percent": pct,
                     "progress_detail": detail,
                 }
@@ -240,6 +246,7 @@ class StudentBadgeCollectionView(TenantScopedViewMixin, APIView):
                 "revoked": revoked_list,
                 "summary": {
                     "earned_count": len(earned_list),
+                    "eligible_count": eligible_count,
                     "locked_count": len(locked_list),
                     "total_available": len(definitions),
                     "technical_earned": sum(1 for x in earned_list if x["badge_group"] == "technical"),
@@ -365,3 +372,65 @@ class BadgeVerificationPublicView(APIView):
                     "verification_requirement": award.badge.verification_requirement,
                 }
             )
+
+
+class GlobalBadgeVerificationPublicView(APIView):
+    """Unauthenticated global credential verification by cryptographic verification_code UUID."""
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(operation_id="v1_badges_verify_global")
+    def get(self, request, verification_code):
+        from tenants.models import Institution
+
+        try:
+            code_uuid = uuid.UUID(str(verification_code))
+        except ValueError:
+            return Response({"detail": "Invalid verification code."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Resolve tenant strictly via active institutions under DB RLS context, exposing zero PII.
+        for inst_id in Institution.objects.filter(is_active=True).values_list("id", flat=True):
+            with db_tenant_context(inst_id):
+                award = (
+                    StudentBadgeAward.objects.select_related(
+                        "badge", "student", "student__user", "institution"
+                    )
+                    .filter(institution_id=inst_id, verification_code=code_uuid)
+                    .first()
+                )
+                if award is not None:
+                    if award.status != StudentBadgeAward.Status.EARNED:
+                        return Response(
+                            {
+                                "verified": False,
+                                "revoked": True,
+                                "detail": "Badge credential has been revoked by issuing institution.",
+                            },
+                            status=status.HTTP_404_NOT_FOUND,
+                        )
+                    holder = (
+                        award.student.user.get_display_name()
+                        if award.student.is_recruiter_visible
+                        else "Verified Institutional Student"
+                    )
+                    return Response(
+                        {
+                            "verified": True,
+                            "verification_code": str(award.verification_code),
+                            "badge_name": award.badge.name,
+                            "description": award.badge.description,
+                            "category": award.badge.category,
+                            "rarity": award.badge.rarity,
+                            "image_path": award.badge.image_path,
+                            "institution_id": str(award.institution_id),
+                            "institution_name": award.institution.name,
+                            "holder": holder,
+                            "earned_at": award.earned_at.isoformat(),
+                            "verification_requirement": award.badge.verification_requirement,
+                        }
+                    )
+
+        return Response(
+            {"verified": False, "detail": "Verification code not found."},
+            status=status.HTTP_404_NOT_FOUND,
+        )

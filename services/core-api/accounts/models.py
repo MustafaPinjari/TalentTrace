@@ -1,5 +1,6 @@
 import uuid
 
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 
@@ -114,3 +115,97 @@ class User(AbstractUser):
 
     def __str__(self) -> str:
         return self.email
+
+
+class MFADevice(models.Model):
+    """Per-user TOTP authenticator or WebAuthn passkey metadata."""
+
+    class DeviceType(models.TextChoices):
+        TOTP = "totp", "Authenticator App (TOTP)"
+        WEBAUTHN = "webauthn", "WebAuthn Passkey"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="mfa_devices",
+    )
+    device_type = models.CharField(max_length=24, choices=DeviceType.choices, default=DeviceType.TOTP)
+    label = models.CharField(max_length=120, default="Authenticator App")
+    secret_encrypted = models.TextField(blank=True)
+    credential_id = models.CharField(max_length=255, blank=True)
+    public_key_jwk = models.JSONField(default=dict, blank=True)
+    sign_count = models.PositiveIntegerField(default=0)
+    is_verified = models.BooleanField(default=False)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "accounts_mfa_device"
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.user.email} [{self.device_type}:{'verified' if self.is_verified else 'pending'}]"
+
+
+class MFARecoveryCode(models.Model):
+    """Single-use hashed recovery code issued during MFA enrollment."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="mfa_recovery_codes",
+    )
+    code_hash = models.CharField(max_length=64)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "accounts_mfa_recovery_code"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "code_hash"], name="uniq_mfa_recovery_hash")
+        ]
+
+
+class WebAuthnChallenge(models.Model):
+    """Short-lived single-use WebAuthn registration/authentication challenge."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="webauthn_challenges",
+    )
+    challenge = models.CharField(max_length=128)
+    purpose = models.CharField(max_length=24, default="register")
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "accounts_webauthn_challenge"
+
+
+class UserSession(models.Model):
+    """Inspectable active session inventory supporting self-service revocation."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="tracked_sessions",
+    )
+    session_key_hash = models.CharField(max_length=64, unique=True)
+    session_key_prefix = models.CharField(max_length=16, blank=True)
+    user_agent = models.CharField(max_length=200, blank=True)
+    ip_prefix = models.CharField(max_length=48, blank=True)
+    is_revoked = models.BooleanField(default=False)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    last_seen_at = models.DateTimeField(auto_now=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "accounts_user_session"
+        ordering = ["-last_seen_at"]

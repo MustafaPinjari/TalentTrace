@@ -228,6 +228,44 @@ def build_institution_reports(institution_id, report_type: str = "summary") -> d
             ]
             for a in attempts_qs.select_related("student", "student__user", "assessment")
         ]
+    elif report_type == "naac":
+        total_stu = max(students_qs.count(), 1)
+        verified_comps = comps_qs.filter(
+            verification_state=SkillCompetency.VerificationState.VERIFIED
+        ).count()
+        total_comps = max(comps_qs.count(), 1)
+        headers = ["NAAC Criterion Mapping", "Metric Value", "Evidence Basis", "Disclosure"]
+        rows = [
+            [
+                "Criterion 5.2 - Student Progression & Placement Ratio (%)",
+                round((summary["students_placed"] / total_stu) * 100, 1),
+                f"{summary['students_placed']} placed of {students_qs.count()} enrolled",
+                "Configurable mapping; not official NAAC certification",
+            ],
+            [
+                "Criterion 2.6 - Verified Competency Coverage (%)",
+                round((verified_comps / total_comps) * 100, 1),
+                f"{verified_comps} human-approved skills of {comps_qs.count()} tracked",
+                "Configurable mapping; requires TPO verification",
+            ],
+            [
+                "Criterion 5.1 - Consented Placement Readiness (%)",
+                round((summary["students_consented"] / total_stu) * 100, 1),
+                f"{summary['students_consented']} recruiter-visible profiles",
+                "Consent-gated student visibility",
+            ],
+        ]
+    elif report_type == "nirf":
+        comp_values = sorted(float(o.compensation_lpa) for o in offers_qs if o.compensation_lpa)
+        median_lpa = comp_values[len(comp_values) // 2] if comp_values else 0.0
+        headers = ["NIRF Parameter Mapping", "Measured Value", "Notes"]
+        rows = [
+            ["GO - Total Enrolled Students", summary["students_total"], "Active institutional roster"],
+            ["GO - Students Placed (Accepted Offers)", summary["students_placed"], "Verified offer acceptance"],
+            ["GO - Median Compensation (LPA)", round(median_lpa, 2), "Derived from structured PlacementOffer records"],
+            ["PRC - Participating Placement Drives", summary["placement_drives"], "Institutional placement drives"],
+            ["TLR - Practical Assessment Avg Score", summary["assessment_avg_score"], "Configurable mapping; not official NIRF audit"],
+        ]
     else:
         headers = ["Enrollment", "Student", "Department", "CGPA", "Standing", "Recruiter Consent"]
         rows = [
@@ -242,4 +280,10 @@ def build_institution_reports(institution_id, report_type: str = "summary") -> d
             for s in students_qs
         ]
 
-    return {"summary": summary, "report_type": report_type, "headers": headers, "rows": rows}
+    payload = {"summary": summary, "report_type": report_type, "headers": headers, "rows": rows}
+    if report_type in {"naac", "nirf"}:
+        payload["accreditation_disclaimer"] = (
+            f"Configurable TalentTrace {report_type.upper()} institutional field mapping derived from internal records; "
+            "requires institutional compliance sign-off before external submission."
+        )
+    return payload

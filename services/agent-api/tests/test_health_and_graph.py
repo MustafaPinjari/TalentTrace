@@ -204,6 +204,112 @@ def approve_order(institution_id, order_id):
         self.assertGreaterEqual(eval_data["overall_score"], 60)
         self.assertIn(eval_data["recommendation"], ("clear", "human_review"))
 
+    def test_mocked_live_llm_retry_schema_tokens_cost_and_correlation_id(self) -> None:
+        import json as _json
+        import httpx as _httpx
+        from unittest.mock import patch
+        from app.services.llm_provider import LLMProviderClient
+
+        calls = {"n": 0}
+
+        def _handler(request: _httpx.Request) -> _httpx.Response:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return _httpx.Response(429, headers={"Retry-After": "0.01"}, json={"error": "rate"})
+            return _httpx.Response(
+                200,
+                json={
+                    "model": "gpt-4o-mini",
+                    "usage": {"prompt_tokens": 1000, "completion_tokens": 500, "total_tokens": 1500},
+                    "choices": [
+                        {
+                            "message": {
+                                "content": _json.dumps(
+                                    {
+                                        "title": "Tenant Safe Index Variant",
+                                        "prompt_template": "Design composite index on {{tbl}}",
+                                        "parameter_pool": {"tbl": ["badges_award"]},
+                                        "evaluation_rubric": ["institution_id leading column"],
+                                    }
+                                )
+                            }
+                        }
+                    ],
+                },
+            )
+
+        mock_client = _httpx.Client(transport=_httpx.MockTransport(_handler))
+        client_inst = LLMProviderClient(timeout_seconds=2.0, max_retries=2)
+        with patch.object(client_inst.settings, "llm_api_key", "sk-mock-test"):
+            data, mode = client_inst.complete_json(
+                system_prompt="s",
+                user_prompt="u",
+                required_keys=["title", "prompt_template"],
+                correlation_id="corr-phase4-test",
+                http_client=mock_client,
+            )
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(mode, "live_llm")
+        self.assertEqual(data["title"], "Tenant Safe Index Variant")
+        self.assertEqual(client_inst.last_usage["total_tokens"], 1500)
+        self.assertGreater(client_inst.last_usage["cost_usd"], 0.0)
+        self.assertEqual(client_inst.last_usage["correlation_id"], "corr-phase4-test")
+
+        # Correlation header propagation & new Phase 4A variation/feedback endpoints
+        v_res = self.client.post(
+            "/api/v1/orchestration/question-variation",
+            headers={"X-Correlation-ID": "trace-4a-var"},
+            json={
+                "tenant_id": "demo",
+                "skill_name": "PostgreSQL",
+                "base_title": "RLS Check",
+                "base_prompt": "Enforce WITH CHECK",
+            },
+        )
+        self.assertEqual(v_res.status_code, 200)
+        self.assertEqual(v_res.headers.get("X-Correlation-ID"), "trace-4a-var")
+
+        fb_res = self.client.post(
+            "/api/v1/orchestration/assessment-feedback",
+            json={
+                "tenant_id": "demo",
+                "target_skill": "PostgreSQL",
+                "deterministic_score": 88,
+                "submitted_notes": "Used composite FK",
+            },
+        )
+        self.assertEqual(fb_res.status_code, 200)
+        self.assertTrue(fb_res.json()["advisory_only"])
+
+    def test_malformed_llm_json_falls_back_cleanly_and_tracks_prompt_version(self) -> None:
+        import httpx as _httpx
+        from unittest.mock import patch
+        from app.services.llm_provider import LLMProviderClient
+
+        def _bad_json_handler(request: _httpx.Request) -> _httpx.Response:
+            return _httpx.Response(
+                200,
+                json={
+                    "model": "gpt-4o-mini",
+                    "choices": [{"message": {"content": "{malformed json response"}}],
+                },
+            )
+
+        mock_client = _httpx.Client(transport=_httpx.MockTransport(_bad_json_handler))
+        client_inst = LLMProviderClient(timeout_seconds=1.0, max_retries=0)
+        self.assertEqual(client_inst.provider_metadata["prompt_version"], client_inst.settings.prompt_version)
+        self.assertTrue(bool(client_inst.provider_metadata["prompt_version"]))
+        with patch.object(client_inst.settings, "llm_api_key", "sk-mock-test"):
+            data, mode = client_inst.complete_json(
+                system_prompt="s",
+                user_prompt="u",
+                required_keys=["title"],
+                correlation_id="corr-bad-json",
+                http_client=mock_client,
+            )
+        self.assertIsNone(data)
+        self.assertEqual(mode, "deterministic_dev_adapter")
+
 
 if __name__ == "__main__":
     unittest.main()

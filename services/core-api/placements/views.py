@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
@@ -194,23 +195,38 @@ class DriveApplyView(TenantScopedViewMixin, APIView):
             institution_id=membership.institution_id,
             user=request.user,
         )
-        application, created = DriveApplication.objects.get_or_create(
-            drive=drive,
-            student=student,
-            defaults={
-                "institution": membership.institution,
-                "user": request.user,
-            },
-        )
-        if created:
-            AuditEvent.record(
-                institution=membership.institution,
-                actor=request.user,
-                action="placement.applied",
-                entity_type="DriveApplication",
-                entity_id=str(application.id),
-                summary=f"Applied to {drive.company_name} — {drive.role_title}",
+        if student.status != StudentProfile.Status.ACTIVE:
+            raise PermissionDenied(
+                f"Only active students can apply to placement drives (current status: {student.status})."
             )
+        if student.cgpa < drive.min_cgpa:
+            return Response(
+                {
+                    "detail": (
+                        f"Minimum CGPA {drive.min_cgpa} required for this drive; "
+                        f"your verified CGPA is {student.cgpa}."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        with transaction.atomic():
+            application, created = DriveApplication.objects.get_or_create(
+                drive=drive,
+                student=student,
+                defaults={
+                    "institution": membership.institution,
+                    "user": request.user,
+                },
+            )
+            if created:
+                AuditEvent.record(
+                    institution=membership.institution,
+                    actor=request.user,
+                    action="placement.applied",
+                    entity_type="DriveApplication",
+                    entity_id=str(application.id),
+                    summary=f"Applied to {drive.company_name} — {drive.role_title}",
+                )
         return Response(
             self.serializer_class(application).data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
@@ -353,49 +369,72 @@ class HumanPlacementDecisionView(TenantScopedViewMixin, APIView):
     )
     def post(self, request, institution_id, application_id):
         membership = self.get_verified_membership()
-        application = get_object_or_404(
-            DriveApplication.objects.select_related(
-                "drive", "student", "student__user"
-            ),
-            id=application_id,
-        )
-        self.check_object_permissions(request, application)
-
         serializer = HumanDecisionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        application.human_decision = data["human_decision"]
-        application.decision_reason = data["decision_reason"]
-        application.decided_by = request.user
-        application.decided_at = timezone.now()
-        application.save()
+        with transaction.atomic():
+            application = get_object_or_404(
+                DriveApplication.objects.select_for_update(of=("self",)).select_related(
+                    "drive", "student", "student__user"
+                ),
+                id=application_id,
+            )
+            self.check_object_permissions(request, application)
+            if (
+                data["human_decision"] == DriveApplication.HumanDecision.APPROVED
+                and application.drive.status != PlacementDrive.Status.OPEN
+            ):
+                return Response(
+                    {"detail": "Cannot approve applications for a closed placement drive."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
-        if application.human_decision == DriveApplication.HumanDecision.APPROVED:
-            from badges.engine import evaluate_badges_for_student
+            application.human_decision = data["human_decision"]
+            application.decision_reason = data["decision_reason"]
+            application.decided_by = request.user
+            application.decided_at = timezone.now()
+            application.save()
 
-            evaluate_badges_for_student(
+            if application.human_decision == DriveApplication.HumanDecision.APPROVED:
+                from badges.engine import evaluate_badges_for_student
+
+                evaluate_badges_for_student(
+                    institution=membership.institution,
+                    student=application.student,
+                    actor=request.user,
+                )
+
+            dispatch_notification(
                 institution=membership.institution,
-                student=application.student,
-                actor=request.user,
+                recipient=application.student.user,
+                category=Notification.Category.SYSTEM,
+                title=f"Placement Eligibility {application.human_decision.upper()}: {application.drive.company_name}",
+                body=(
+                    f"Officer decision for {application.drive.role_title}: "
+                    f"{application.human_decision} ({application.decision_reason})."
+                ),
+                entity_type="DriveApplication",
+                entity_id=str(application.id),
+                idempotency_key=f"app-dec:{application.id}:{application.human_decision}",
             )
 
-        AuditEvent.record(
-            institution=membership.institution,
-            actor=request.user,
-            action=f"placement.human_{application.human_decision}",
-            entity_type="DriveApplication",
-            entity_id=str(application.id),
-            summary=(
-                f"Officer {application.human_decision} {application.student.enrollment_number} "
-                f"for {application.drive.company_name} ({application.drive.role_title})"
-            ),
-            payload={
-                "ai_advisory_score": application.ai_advisory_score,
-                "human_decision": application.human_decision,
-                "decision_reason": application.decision_reason,
-            },
-        )
+            AuditEvent.record(
+                institution=membership.institution,
+                actor=request.user,
+                action=f"placement.human_{application.human_decision}",
+                entity_type="DriveApplication",
+                entity_id=str(application.id),
+                summary=(
+                    f"Officer {application.human_decision} {application.student.enrollment_number} "
+                    f"for {application.drive.company_name} ({application.drive.role_title})"
+                ),
+                payload={
+                    "ai_advisory_score": application.ai_advisory_score,
+                    "human_decision": application.human_decision,
+                    "decision_reason": application.decision_reason,
+                },
+            )
         return Response(self.serializer_class(application).data)
 
 
@@ -483,6 +522,7 @@ class InterviewRoundListCreateView(TenantScopedViewMixin, APIView):
     }
     permission_classes = [IsAuthenticated, HasPermissionCode]
     serializer_class = InterviewRoundSerializer
+    owner_field = "student__user"
     recruiter_filter = {
         "student__is_recruiter_visible": True,
         "application__human_decision": DriveApplication.HumanDecision.APPROVED,
@@ -516,8 +556,11 @@ class InterviewRoundListCreateView(TenantScopedViewMixin, APIView):
                 {"detail": "Candidate must have human_decision=approved before scheduling interviews."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if membership.role == MembershipRole.RECRUITER and application.drive.created_by_id != request.user.id:
-            raise PermissionDenied("Recruiters can only schedule interviews for their own drives.")
+        if membership.role == MembershipRole.RECRUITER:
+            if application.drive.created_by_id != request.user.id:
+                raise PermissionDenied("Recruiters can only schedule interviews for their own drives.")
+            if not application.student.is_recruiter_visible:
+                raise PermissionDenied("Student has withdrawn recruiter visibility consent.")
 
         now_iso = timezone.now().isoformat()
         interview = InterviewRound.objects.create(
@@ -566,55 +609,68 @@ class InterviewRoundDetailView(TenantScopedViewMixin, APIView):
     @extend_schema(operation_id="v1_placements_interviews_update")
     def patch(self, request, institution_id, interview_id):
         membership = self.get_verified_membership()
-        interview = get_object_or_404(
-            InterviewRound.objects.select_related("drive", "student", "student__user"),
-            id=interview_id,
-            institution_id=membership.institution_id,
-        )
-        if membership.role == MembershipRole.RECRUITER and interview.drive.created_by_id != request.user.id:
-            raise PermissionDenied("Recruiters can only update interviews for their own drives.")
-
         ser = InterviewActionSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
 
-        event_label = data.get("status") or "updated"
-        for field in (
-            "status",
-            "scheduled_at",
-            "location_or_link",
-            "notes",
-            "technical_score",
-            "recommendation",
-            "feedback",
-        ):
-            if field in data:
-                setattr(interview, field, data[field])
+        with transaction.atomic():
+            interview = get_object_or_404(
+                InterviewRound.objects.select_for_update(of=("self",)).select_related("drive", "student", "student__user"),
+                id=interview_id,
+                institution_id=membership.institution_id,
+            )
+            if membership.role == MembershipRole.RECRUITER:
+                if interview.drive.created_by_id != request.user.id:
+                    raise PermissionDenied("Recruiters can only update interviews for their own drives.")
+                if not interview.student.is_recruiter_visible:
+                    raise PermissionDenied("Student has withdrawn recruiter visibility consent.")
 
-        hist = list(interview.history or [])
-        hist.append({"event": event_label, "by": request.user.email, "at": timezone.now().isoformat()})
-        interview.history = hist
-        interview.save()
+            if interview.status in {
+                InterviewRound.Status.COMPLETED,
+                InterviewRound.Status.CANCELLED,
+            }:
+                return Response(
+                    {"detail": f"Interview round is terminal ({interview.status}) and cannot be modified."},
+                    status=status.HTTP_409_CONFLICT,
+                )
 
-        if event_label in {"rescheduled", "cancelled", "completed"}:
-            dispatch_notification(
+            event_label = data.get("status") or "updated"
+            for field in (
+                "status",
+                "scheduled_at",
+                "location_or_link",
+                "notes",
+                "technical_score",
+                "recommendation",
+                "feedback",
+            ):
+                if field in data:
+                    setattr(interview, field, data[field])
+
+            hist = list(interview.history or [])
+            hist.append({"event": event_label, "by": request.user.email, "at": timezone.now().isoformat()})
+            interview.history = hist
+            interview.save()
+
+            if event_label in {"rescheduled", "cancelled", "completed"}:
+                dispatch_notification(
+                    institution=membership.institution,
+                    recipient=interview.student.user,
+                    category=Notification.Category.INTERVIEW,
+                    title=f"Interview {event_label.capitalize()}: {interview.drive.company_name}",
+                    body=f"Round {interview.round_number} ({interview.stage}) status updated to {interview.status}.",
+                    entity_type="InterviewRound",
+                    entity_id=str(interview.id),
+                    idempotency_key=f"iv-{event_label}:{interview.id}:{len(hist)}",
+                )
+            AuditEvent.record(
                 institution=membership.institution,
-                recipient=interview.student.user,
-                category=Notification.Category.INTERVIEW,
-                title=f"Interview {event_label.capitalize()}: {interview.drive.company_name}",
-                body=f"Round {interview.round_number} ({interview.stage}) status updated to {interview.status}.",
+                actor=request.user,
+                action=f"placement.interview_{event_label}",
                 entity_type="InterviewRound",
                 entity_id=str(interview.id),
-                idempotency_key=f"iv-{event_label}:{interview.id}:{len(hist)}",
+                summary=f"Interview Round {interview.round_number} {event_label} ({interview.recommendation})",
             )
-        AuditEvent.record(
-            institution=membership.institution,
-            actor=request.user,
-            action=f"placement.interview_{event_label}",
-            entity_type="InterviewRound",
-            entity_id=str(interview.id),
-            summary=f"Interview Round {interview.round_number} {event_label} ({interview.recommendation})",
-        )
         return Response(self.serializer_class(interview).data)
 
 
@@ -627,6 +683,7 @@ class PlacementOfferListCreateView(TenantScopedViewMixin, APIView):
     }
     permission_classes = [IsAuthenticated, HasPermissionCode]
     serializer_class = PlacementOfferSerializer
+    owner_field = "student__user"
     recruiter_filter = {"student__is_recruiter_visible": True}
 
     @extend_schema(operation_id="v1_placements_offers_list")
@@ -664,8 +721,25 @@ class PlacementOfferListCreateView(TenantScopedViewMixin, APIView):
                 {"detail": "Offers can only be created for T&P-approved applications."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if membership.role == MembershipRole.RECRUITER and application.drive.created_by_id != request.user.id:
-            raise PermissionDenied("Recruiters can only issue offers on their own drives.")
+        if membership.role == MembershipRole.RECRUITER:
+            if application.drive.created_by_id != request.user.id:
+                raise PermissionDenied("Recruiters can only issue offers on their own drives.")
+            if not application.student.is_recruiter_visible:
+                raise PermissionDenied("Student has withdrawn recruiter visibility consent.")
+        if PlacementOffer.objects.filter(
+            institution_id=membership.institution_id,
+            application=application,
+            status__in=[
+                PlacementOffer.Status.DRAFT,
+                PlacementOffer.Status.PENDING_APPROVAL,
+                PlacementOffer.Status.RELEASED,
+                PlacementOffer.Status.ACCEPTED,
+            ],
+        ).exists():
+            return Response(
+                {"detail": "An active or accepted placement offer already exists for this application."},
+                status=status.HTTP_409_CONFLICT,
+            )
 
         initial_status = (
             PlacementOffer.Status.PENDING_APPROVAL
@@ -720,73 +794,141 @@ class PlacementOfferActionView(TenantScopedViewMixin, APIView):
     @extend_schema(operation_id="v1_placements_offer_action")
     def post(self, request, institution_id, offer_id):
         membership = self.get_verified_membership()
-        offer = get_object_or_404(
-            PlacementOffer.objects.select_related("drive", "student", "student__user"),
-            id=offer_id,
-            institution_id=membership.institution_id,
-        )
         ser = OfferActionSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         action = ser.validated_data["action"]
         notes = ser.validated_data["notes"]
         now = timezone.now()
 
-        if action in {"accept", "reject"}:
-            if membership.role != MembershipRole.STUDENT or offer.student.user_id != request.user.id:
-                raise PermissionDenied("Only the recipient student can accept or reject an offer.")
-            if offer.status != PlacementOffer.Status.RELEASED:
-                return Response(
-                    {"detail": "Only released offers can be accepted or declined."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            offer.status = (
-                PlacementOffer.Status.ACCEPTED
-                if action == "accept"
-                else PlacementOffer.Status.REJECTED
+        with transaction.atomic():
+            offer = get_object_or_404(
+                PlacementOffer.objects.select_for_update(of=("self",)).select_related(
+                    "drive", "student", "student__user", "offered_by"
+                ),
+                id=offer_id,
+                institution_id=membership.institution_id,
             )
-            offer.responded_at = now
-        elif action == "approve_and_release":
-            if not role_has_permission(membership.role, "placement.application.review"):
-                raise PermissionDenied("Only authorized T&P Officers can approve and release offers.")
-            offer.status = PlacementOffer.Status.RELEASED
-            offer.approved_by = request.user
-        elif action == "submit_for_approval":
-            if not role_has_permission(membership.role, "placement.offer.manage"):
-                raise PermissionDenied("Permission required to submit offer for approval.")
-            offer.status = PlacementOffer.Status.PENDING_APPROVAL
-        elif action == "withdraw":
-            if not role_has_permission(membership.role, "placement.offer.manage"):
-                raise PermissionDenied("Permission required to withdraw offer.")
-            if membership.role == MembershipRole.RECRUITER and offer.offered_by_id != request.user.id:
-                raise PermissionDenied("Recruiters can only withdraw offers they created.")
-            offer.status = PlacementOffer.Status.WITHDRAWN
+            if membership.role == MembershipRole.RECRUITER and not offer.student.is_recruiter_visible:
+                raise PermissionDenied("Student has withdrawn recruiter visibility consent.")
 
-        if notes:
-            offer.decision_notes = notes
-        hist = list(offer.status_history or [])
-        hist.append({"status": offer.status, "by": request.user.email, "at": now.isoformat(), "notes": notes})
-        offer.status_history = hist
-        offer.save()
+            if action in {"accept", "reject"}:
+                if membership.role != MembershipRole.STUDENT or offer.student.user_id != request.user.id:
+                    raise PermissionDenied("Only the recipient student can accept or reject an offer.")
+                if offer.status != PlacementOffer.Status.RELEASED:
+                    return Response(
+                        {"detail": f"Only released offers can be accepted or declined (current: {offer.status})."},
+                        status=status.HTTP_409_CONFLICT
+                        if offer.status
+                        in {
+                            PlacementOffer.Status.ACCEPTED,
+                            PlacementOffer.Status.REJECTED,
+                            PlacementOffer.Status.WITHDRAWN,
+                        }
+                        else status.HTTP_400_BAD_REQUEST,
+                    )
+                if offer.expires_at and now > offer.expires_at:
+                    offer.status = PlacementOffer.Status.WITHDRAWN
+                    hist = list(offer.status_history or [])
+                    hist.append({"status": "withdrawn", "by": "system:expired", "at": now.isoformat(), "notes": "Offer expired"})
+                    offer.status_history = hist
+                    offer.save()
+                    return Response(
+                        {"detail": "This placement offer has expired and can no longer be accepted."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                offer.status = (
+                    PlacementOffer.Status.ACCEPTED
+                    if action == "accept"
+                    else PlacementOffer.Status.REJECTED
+                )
+                offer.responded_at = now
+            elif action == "approve_and_release":
+                if not role_has_permission(membership.role, "placement.application.review"):
+                    raise PermissionDenied("Only authorized T&P Officers can approve and release offers.")
+                if offer.status not in {
+                    PlacementOffer.Status.DRAFT,
+                    PlacementOffer.Status.PENDING_APPROVAL,
+                }:
+                    return Response(
+                        {"detail": f"Offer cannot be released from state '{offer.status}'."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                offer.status = PlacementOffer.Status.RELEASED
+                offer.approved_by = request.user
+            elif action == "submit_for_approval":
+                if not role_has_permission(membership.role, "placement.offer.manage"):
+                    raise PermissionDenied("Permission required to submit offer for approval.")
+                if offer.status != PlacementOffer.Status.DRAFT:
+                    return Response(
+                        {"detail": f"Only draft offers can be submitted for approval (current: {offer.status})."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                offer.status = PlacementOffer.Status.PENDING_APPROVAL
+            elif action == "withdraw":
+                if not role_has_permission(membership.role, "placement.offer.manage"):
+                    raise PermissionDenied("Permission required to withdraw offer.")
+                if membership.role == MembershipRole.RECRUITER and offer.offered_by_id != request.user.id:
+                    raise PermissionDenied("Recruiters can only withdraw offers they created.")
+                if offer.status in {
+                    PlacementOffer.Status.ACCEPTED,
+                    PlacementOffer.Status.REJECTED,
+                    PlacementOffer.Status.WITHDRAWN,
+                }:
+                    return Response(
+                        {"detail": f"Offer is already terminal ({offer.status}) and cannot be withdrawn."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                offer.status = PlacementOffer.Status.WITHDRAWN
 
-        if offer.status == PlacementOffer.Status.RELEASED:
-            dispatch_notification(
+            if notes:
+                offer.decision_notes = notes
+            hist = list(offer.status_history or [])
+            hist.append({"status": offer.status, "by": request.user.email, "at": now.isoformat(), "notes": notes})
+            offer.status_history = hist
+            offer.save()
+
+            if offer.status == PlacementOffer.Status.RELEASED:
+                dispatch_notification(
+                    institution=membership.institution,
+                    recipient=offer.student.user,
+                    category=Notification.Category.OFFER,
+                    title=f"Placement Offer Released: {offer.drive.company_name}",
+                    body=f"Offer for {offer.role_title} ({offer.compensation_lpa}) is ready for your response.",
+                    entity_type="PlacementOffer",
+                    entity_id=str(offer.id),
+                    idempotency_key=f"offer-rel:{offer.id}",
+                )
+            elif offer.status in {PlacementOffer.Status.ACCEPTED, PlacementOffer.Status.REJECTED} and offer.offered_by:
+                dispatch_notification(
+                    institution=membership.institution,
+                    recipient=offer.offered_by,
+                    category=Notification.Category.OFFER,
+                    title=f"Offer {offer.status.capitalize()}: {offer.student.enrollment_number}",
+                    body=f"{offer.student.user.get_display_name()} {offer.status} offer for {offer.role_title}.",
+                    entity_type="PlacementOffer",
+                    entity_id=str(offer.id),
+                    idempotency_key=f"offer-resp:{offer.id}:{offer.status}",
+                )
+            elif offer.status == PlacementOffer.Status.WITHDRAWN:
+                dispatch_notification(
+                    institution=membership.institution,
+                    recipient=offer.student.user,
+                    category=Notification.Category.OFFER,
+                    title=f"Offer Withdrawn: {offer.drive.company_name}",
+                    body=f"Offer for {offer.role_title} was withdrawn.",
+                    entity_type="PlacementOffer",
+                    entity_id=str(offer.id),
+                    idempotency_key=f"offer-wdr:{offer.id}",
+                )
+
+            AuditEvent.record(
                 institution=membership.institution,
-                recipient=offer.student.user,
-                category=Notification.Category.OFFER,
-                title=f"Placement Offer Released: {offer.drive.company_name}",
-                body=f"Offer for {offer.role_title} ({offer.compensation_lpa}) is ready for your response.",
+                actor=request.user,
+                action=f"placement.offer_{offer.status}",
                 entity_type="PlacementOffer",
                 entity_id=str(offer.id),
-                idempotency_key=f"offer-rel:{offer.id}",
+                summary=f"Offer {offer.role_title} for {offer.student.enrollment_number} transitioned to {offer.status}",
             )
-        AuditEvent.record(
-            institution=membership.institution,
-            actor=request.user,
-            action=f"placement.offer_{offer.status}",
-            entity_type="PlacementOffer",
-            entity_id=str(offer.id),
-            summary=f"Offer {offer.role_title} for {offer.student.enrollment_number} transitioned to {offer.status}",
-        )
         return Response(self.serializer_class(offer).data)
 
 

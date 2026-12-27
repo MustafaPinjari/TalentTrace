@@ -1,3 +1,7 @@
+import hashlib
+from datetime import timedelta
+
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -15,7 +19,12 @@ from tenants.models import MembershipRole
 from tenants.permissions import HasPermissionCode
 from tenants.scoping import TenantScopedViewMixin
 
-from .crypto import decrypt_token, encrypt_token, sign_oauth_state, verify_oauth_state
+from .crypto import (
+    decrypt_token,
+    encrypt_token,
+    extract_oauth_state_nonce,
+    sign_oauth_state,
+)
 from .github_client import (
     GitHubApiError,
     GitHubConfigurationError,
@@ -26,7 +35,7 @@ from .github_client import (
     fetch_user_repositories,
     is_github_oauth_configured,
 )
-from .models import GitHubConnection, GitHubRepoEvidence
+from .models import GitHubConnection, GitHubOAuthNonce, GitHubRepoEvidence
 from .serializers import GitHubConnectionSerializer, GitHubRepoEvidenceSerializer
 
 
@@ -88,6 +97,14 @@ class GitHubAuthorizeView(TenantScopedViewMixin, APIView):
     def get(self, request, institution_id):
         membership = self.get_verified_membership()
         state = sign_oauth_state(str(request.user.id), str(membership.institution_id))
+        nonce = extract_oauth_state_nonce(state, str(request.user.id), str(membership.institution_id))
+        if nonce:
+            GitHubOAuthNonce.objects.create(
+                institution=membership.institution,
+                user=request.user,
+                nonce_hash=hashlib.sha256(nonce.encode("utf-8")).hexdigest(),
+                expires_at=timezone.now() + timedelta(minutes=10),
+            )
         try:
             url = build_authorize_url(state)
         except GitHubConfigurationError as exc:
@@ -99,7 +116,7 @@ class GitHubAuthorizeView(TenantScopedViewMixin, APIView):
 
 
 class GitHubCallbackView(TenantScopedViewMixin, APIView):
-    """Completes GitHub OAuth callback, stores encrypted token, and logs audit event."""
+    """Completes GitHub OAuth callback, enforces single-use nonce replay protection, and logs audit event."""
 
     permission_classes = [IsAuthenticated, HasPermissionCode.for_code("github.connect")]
 
@@ -114,8 +131,32 @@ class GitHubCallbackView(TenantScopedViewMixin, APIView):
         code = serializer.validated_data["code"]
         state = serializer.validated_data["state"]
 
-        if not verify_oauth_state(state, str(request.user.id), str(membership.institution_id)):
+        nonce = extract_oauth_state_nonce(state, str(request.user.id), str(membership.institution_id))
+        if not nonce:
             raise PermissionDenied("Invalid or expired GitHub OAuth state parameter.")
+
+        nonce_hash = hashlib.sha256(nonce.encode("utf-8")).hexdigest()
+        now = timezone.now()
+        with transaction.atomic():
+            nonce_row = GitHubOAuthNonce.objects.filter(
+                institution_id=membership.institution_id,
+                user=request.user,
+                nonce_hash=nonce_hash,
+            ).first()
+            if nonce_row is not None:
+                if nonce_row.consumed_at is not None or nonce_row.expires_at < now:
+                    raise PermissionDenied("GitHub OAuth state has already been consumed or expired.")
+                nonce_row.consumed_at = now
+                nonce_row.save(update_fields=["consumed_at"])
+            else:
+                # Defense-in-depth for externally minted valid HMAC state tokens: record consumed immediately
+                GitHubOAuthNonce.objects.create(
+                    institution=membership.institution,
+                    user=request.user,
+                    nonce_hash=nonce_hash,
+                    expires_at=now + timedelta(minutes=10),
+                    consumed_at=now,
+                )
 
         try:
             token_data = exchange_code_for_token(code)
@@ -278,7 +319,10 @@ class GitHubLinkRepoView(TenantScopedViewMixin, APIView):
                 "stars_count": signals["stars_count"],
                 "commit_count": signals["commit_count"],
                 "author_commit_count": signals["author_commit_count"],
+                "pr_count": signals.get("pr_count", 0),
+                "merged_pr_count": signals.get("merged_pr_count", 0),
                 "recent_commits_summary": signals["recent_commits_summary"],
+                "recent_prs_summary": signals.get("recent_prs_summary", []),
                 "detected_signals": signals["detected_signals"],
                 "advisory_notes": signals["advisory_notes"],
             },
@@ -292,3 +336,162 @@ class GitHubLinkRepoView(TenantScopedViewMixin, APIView):
             summary=f"Linked GitHub repository {repo_ev.repo_full_name} (advisory review required)",
         )
         return Response(GitHubRepoEvidenceSerializer(repo_ev).data, status=status.HTTP_201_CREATED)
+
+
+class GitHubSyncRepoView(TenantScopedViewMixin, APIView):
+    """Enqueues or runs commit & PR signal refresh for a linked repository."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("github.connect")]
+
+    @extend_schema(operation_id="v1_github_repo_sync")
+    def post(self, request, institution_id, repo_id):
+        from ops.queue import enqueue_job
+
+        membership = self.get_verified_membership()
+        student = get_object_or_404(
+            StudentProfile, institution_id=membership.institution_id, user=request.user
+        )
+        repo_ev = get_object_or_404(
+            GitHubRepoEvidence,
+            id=repo_id,
+            institution_id=membership.institution_id,
+            student=student,
+        )
+        job = enqueue_job(
+            institution=membership.institution,
+            job_type="github_sync",
+            idempotency_key=f"github_sync:{repo_ev.id}:{int(timezone.now().timestamp() // 60)}",
+            payload={"repo_evidence_id": str(repo_ev.id)},
+            created_by=request.user,
+            correlation_id=getattr(request, "correlation_id", ""),
+        )
+        return Response({"queued": True, "job_id": str(job.id), "status": job.status})
+
+
+class SISConnectorStatusView(TenantScopedViewMixin, APIView):
+    """Configures and inspects institutional SIS/ERP connectors & recent sync runs."""
+
+    permission_by_method = {
+        "GET": "student.profile.view_all",
+        "POST": "institution.membership.manage",
+    }
+    permission_classes = [IsAuthenticated, HasPermissionCode]
+
+    @extend_schema(operation_id="v1_sis_status")
+    def get(self, request, institution_id):
+        from .models import SISConnectorConfig, SISSyncRun
+
+        membership = self.get_verified_membership()
+        connector = SISConnectorConfig.objects.filter(institution_id=membership.institution_id).first()
+        runs = SISSyncRun.objects.filter(institution_id=membership.institution_id)[:20]
+        return Response(
+            {
+                "connector": (
+                    {
+                        "id": str(connector.id),
+                        "name": connector.name,
+                        "connector_type": connector.connector_type,
+                        "base_url": connector.base_url,
+                        "auto_reconcile": connector.auto_reconcile,
+                        "is_active": connector.is_active,
+                        "last_synced_at": connector.last_synced_at.isoformat() if connector.last_synced_at else None,
+                    }
+                    if connector
+                    else None
+                ),
+                "runs": [
+                    {
+                        "id": str(r.id),
+                        "status": r.status,
+                        "records_received": r.records_received,
+                        "records_matched": r.records_matched,
+                        "records_updated": r.records_updated,
+                        "discrepancies": r.discrepancies,
+                        "summary": r.summary,
+                        "created_at": r.created_at.isoformat(),
+                    }
+                    for r in runs
+                ],
+            }
+        )
+
+    @extend_schema(operation_id="v1_sis_configure")
+    def post(self, request, institution_id):
+        from .models import SISConnectorConfig
+
+        membership = self.get_verified_membership()
+        defaults = {
+            "name": (request.data.get("name") or "Institutional SIS")[:120],
+            "connector_type": request.data.get("connector_type") or SISConnectorConfig.ConnectorType.CSV_BATCH,
+            "base_url": (request.data.get("base_url") or "").strip(),
+            "auto_reconcile": bool(request.data.get("auto_reconcile", False)),
+            "is_active": bool(request.data.get("is_active", True)),
+        }
+        raw_token = (request.data.get("auth_token") or "").strip()
+        if raw_token:
+            defaults["auth_token_encrypted"] = encrypt_token(raw_token)
+        connector, _ = SISConnectorConfig.objects.update_or_create(
+            institution=membership.institution,
+            defaults=defaults,
+        )
+        return Response(
+            {
+                "id": str(connector.id),
+                "name": connector.name,
+                "connector_type": connector.connector_type,
+                "base_url": connector.base_url,
+                "auto_reconcile": connector.auto_reconcile,
+                "is_active": connector.is_active,
+            }
+        )
+
+
+class SISReconcileView(TenantScopedViewMixin, APIView):
+    """Runs SIS/ERP CSV or REST roster reconciliation within the verified institution."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("institution.membership.manage")]
+
+    @extend_schema(operation_id="v1_sis_reconcile")
+    def post(self, request, institution_id):
+        from .models import SISConnectorConfig
+        from .sis_erp import fetch_sis_rest_records, parse_sis_csv, reconcile_sis_records
+
+        membership = self.get_verified_membership()
+        connector = SISConnectorConfig.objects.filter(institution_id=membership.institution_id).first()
+        apply_updates = bool(request.data.get("apply_updates", False))
+        csv_text = request.data.get("csv_data")
+        json_records = request.data.get("records")
+
+        if isinstance(json_records, list):
+            records = list(json_records)
+        elif isinstance(csv_text, str) and csv_text.strip():
+            records = parse_sis_csv(csv_text)
+        elif connector and connector.connector_type == SISConnectorConfig.ConnectorType.REST_JSON:
+            try:
+                records = fetch_sis_rest_records(connector)
+            except (ValueError, RuntimeError) as exc:
+                return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        else:
+            return Response(
+                {"detail": "Provide csv_data, records list, or configure a REST SIS connector."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        run = reconcile_sis_records(
+            institution=membership.institution,
+            actor=request.user,
+            connector=connector,
+            records=records,
+            apply_updates=apply_updates,
+        )
+        return Response(
+            {
+                "id": str(run.id),
+                "status": run.status,
+                "records_received": run.records_received,
+                "records_matched": run.records_matched,
+                "records_updated": run.records_updated,
+                "discrepancies": run.discrepancies,
+                "summary": run.summary,
+            }
+        )

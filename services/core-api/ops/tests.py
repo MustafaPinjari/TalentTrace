@@ -1,12 +1,15 @@
 """Phase 3C background queue, idempotency, dead-letter, and operational health tests."""
 
+from datetime import timedelta
+from django.core.management import call_command
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from accounts.models import User
 from ops.models import BackgroundJob
-from ops.queue import enqueue_job, execute_job
+from ops.queue import claim_due_jobs, enqueue_job, execute_job, run_due_jobs
 from tenants.models import Institution, InstitutionMembership, MembershipRole
 from tenants.rls import db_tenant_context
 
@@ -74,3 +77,67 @@ class OpsMonitoringAndQueueTests(APITestCase):
         self.assertEqual(ops_res.status_code, status.HTTP_200_OK)
         self.assertEqual(ops_res.data["counts"]["succeeded"], 1)
         self.assertEqual(ops_res.data["counts"]["dead_letter"], 1)
+
+    def test_worker_leasing_expired_lease_reclamation_and_management_command(self) -> None:
+        with db_tenant_context(self.inst.id):
+            stale_job = BackgroundJob.objects.create(
+                institution=self.inst,
+                job_type="noop_health",
+                idempotency_key="stale-lease-1",
+                payload={"echo": "recovered"},
+                status=BackgroundJob.Status.RUNNING,
+                worker_id="dead-worker-1",
+                lease_expires_at=timezone.now() - timedelta(minutes=5),
+                created_by=self.admin,
+            )
+            claimed = claim_due_jobs(self.inst.id, worker_id="live-worker-2", lease_seconds=60)
+            self.assertEqual([c.id for c in claimed], [stale_job.id])
+            self.assertEqual(claimed[0].worker_id, "live-worker-2")
+
+        # Worker management command executes claimed/due jobs cleanly
+        with db_tenant_context(self.inst.id):
+            enqueue_job(
+                institution=self.inst,
+                job_type="noop_health",
+                idempotency_key="cmd-due-1",
+                payload={"echo": "cmd-ok"},
+                created_by=self.admin,
+            )
+        call_command("run_worker", once=True, institution_id=str(self.inst.id))
+        with db_tenant_context(self.inst.id):
+            done = BackgroundJob.objects.get(institution=self.inst, idempotency_key="cmd-due-1")
+            self.assertEqual(done.status, BackgroundJob.Status.SUCCEEDED)
+            self.assertEqual(done.result["echo"], "cmd-ok")
+
+    def test_multi_worker_disjoint_claiming_and_unreachable_redis_fallback(self) -> None:
+        from ops.queue import check_redis_health, push_to_redis_queue
+
+        with override_settings(REDIS_URL="redis://127.0.0.1:59999/0"):
+            health = check_redis_health()
+            self.assertTrue(health["configured"])
+            self.assertFalse(health["reachable"])
+            self.assertFalse(push_to_redis_queue("talenttrace:jobs", "job-x"))
+
+        with db_tenant_context(self.inst.id):
+            j1 = enqueue_job(
+                institution=self.inst,
+                job_type="noop_health",
+                idempotency_key="mw-1",
+                created_by=self.admin,
+            )
+            j2 = enqueue_job(
+                institution=self.inst,
+                job_type="noop_health",
+                idempotency_key="mw-2",
+                created_by=self.admin,
+            )
+            claimed_a = claim_due_jobs(self.inst.id, worker_id="worker-a", limit=1, lease_seconds=60)
+            claimed_b = claim_due_jobs(self.inst.id, worker_id="worker-b", limit=5, lease_seconds=60)
+            ids_a = {j.id for j in claimed_a}
+            ids_b = {j.id for j in claimed_b}
+            self.assertEqual(len(ids_a & ids_b), 0)
+            self.assertEqual(ids_a | ids_b, {j1.id, j2.id})
+            for job in claimed_a + claimed_b:
+                execute_job(job)
+                job.refresh_from_db()
+                self.assertEqual(job.status, BackgroundJob.Status.SUCCEEDED)

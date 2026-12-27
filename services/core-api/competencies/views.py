@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -96,6 +97,20 @@ class CompetencyListCreateView(TenantScopedViewMixin, APIView):
         )
         prev_state = comp.verification_state if not created else ""
         if not created:
+            if comp.verification_state in {
+                SkillCompetency.VerificationState.VERIFIED,
+                SkillCompetency.VerificationState.PENDING_HUMAN_APPROVAL,
+                SkillCompetency.VerificationState.ASSESSED,
+            }:
+                return Response(
+                    {
+                        "detail": (
+                            f"Skill '{comp.skill_name}' is currently '{comp.verification_state}'. "
+                            "Request reassessment instead of overwriting a verified or assessed record."
+                        )
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
             comp.claimed_level = data["claimed_level"]
             comp.category = data["category"]
             comp.save(update_fields=["claimed_level", "category", "updated_at"])
@@ -121,18 +136,28 @@ class CompetencyListCreateView(TenantScopedViewMixin, APIView):
             summary=f"Claimed skill: {comp.skill_name} ({comp.claimed_level})",
         )
 
-        # Auto-assign randomized skill challenge if matching QuestionBank / assessment exists.
-        assign_challenge_for_skill(
+        # Auto-assign randomized skill challenge if matching QuestionBank / assessment exists
+        # and no pending/in-progress assignment is already active.
+        if not AssessmentAssignment.objects.filter(
             institution=membership.institution,
             student=student,
-            user=request.user,
-            competency=comp,
-            target_skill=comp.skill_name,
-            trigger_reason=AssessmentAssignment.TriggerReason.SKILL_CLAIM,
-            difficulty=comp.claimed_level,
-            created_by=request.user,
-        )
-        comp.refresh_from_db()
+            target_skill__iexact=comp.skill_name,
+            status__in=[
+                AssessmentAssignment.Status.PENDING,
+                AssessmentAssignment.Status.IN_PROGRESS,
+            ],
+        ).exists():
+            assign_challenge_for_skill(
+                institution=membership.institution,
+                student=student,
+                user=request.user,
+                competency=comp,
+                target_skill=comp.skill_name,
+                trigger_reason=AssessmentAssignment.TriggerReason.SKILL_CLAIM,
+                difficulty=comp.claimed_level,
+                created_by=request.user,
+            )
+            comp.refresh_from_db()
 
         return Response(
             self.serializer_class(comp).data,
@@ -217,43 +242,54 @@ class CompetencyReviewView(TenantScopedViewMixin, APIView):
     @extend_schema(operation_id="v1_competency_review")
     def post(self, request, institution_id, competency_id):
         membership = self.get_verified_membership()
-        comp = get_object_or_404(
-            SkillCompetency.objects.select_related("student", "student__user"),
-            id=competency_id,
-            institution_id=membership.institution_id,
-        )
         ser = CompetencyHumanReviewInputSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
         target_state = data["verification_state"]
 
-        if target_state == SkillCompetency.VerificationState.VERIFIED:
-            comp.verified_by = request.user
-            comp.verified_at = timezone.now()
-            comp.verified_level = data.get("verified_level") or comp.verified_level or comp.claimed_level
-            comp.appeal_status = SkillCompetency.AppealStatus.RESOLVED
-            comp.rejection_reason = ""
-            comp.save()
-        elif target_state in {
-            SkillCompetency.VerificationState.REJECTED,
-            SkillCompetency.VerificationState.REASSESSMENT_REQUIRED,
-        }:
-            comp.rejection_reason = data["rationale"]
-            if target_state == SkillCompetency.VerificationState.REASSESSMENT_REQUIRED:
-                comp.reassessment_count += 1
-            comp.appeal_status = SkillCompetency.AppealStatus.RESOLVED
-            comp.save()
-
-        try:
-            comp.transition_to(
-                target_state,
-                actor=request.user,
-                actor_type="user",
-                confidence_score=data.get("confidence_score"),
-                rationale=data["rationale"] or f"Officer updated verification state to {target_state}.",
+        with transaction.atomic():
+            comp = get_object_or_404(
+                SkillCompetency.objects.select_for_update(of=("self",)).select_related("student", "student__user"),
+                id=competency_id,
+                institution_id=membership.institution_id,
             )
-        except ValidationError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            allowed = comp.ALLOWED_TRANSITIONS.get(comp.verification_state, frozenset())
+            if target_state == comp.verification_state or target_state not in allowed:
+                return Response(
+                    {
+                        "detail": (
+                            f"Invalid competency transition: '{comp.verification_state}' -> '{target_state}'."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if target_state == SkillCompetency.VerificationState.VERIFIED:
+                comp.verified_by = request.user
+                comp.verified_at = timezone.now()
+                comp.verified_level = data.get("verified_level") or comp.verified_level or comp.claimed_level
+                comp.appeal_status = SkillCompetency.AppealStatus.RESOLVED
+                comp.rejection_reason = ""
+            elif target_state in {
+                SkillCompetency.VerificationState.REJECTED,
+                SkillCompetency.VerificationState.REASSESSMENT_REQUIRED,
+            }:
+                comp.rejection_reason = data["rationale"]
+                if target_state == SkillCompetency.VerificationState.REASSESSMENT_REQUIRED:
+                    comp.reassessment_count += 1
+                comp.appeal_status = SkillCompetency.AppealStatus.RESOLVED
+
+            try:
+                comp.transition_to(
+                    target_state,
+                    actor=request.user,
+                    actor_type="user",
+                    confidence_score=data.get("confidence_score"),
+                    rationale=data["rationale"] or f"Officer updated verification state to {target_state}.",
+                )
+            except ValidationError as exc:
+                transaction.set_rollback(True)
+                return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         if target_state == SkillCompetency.VerificationState.REASSESSMENT_REQUIRED:
             assign_challenge_for_skill(

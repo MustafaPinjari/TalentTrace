@@ -97,12 +97,25 @@ class GitHubIntegrationTests(APITestCase):
                 self.assertEqual(ok_cb.status_code, status.HTTP_200_OK)
                 self.assertNotIn("gho_live_mock", str(ok_cb.data))
 
+                # Replaying the exact same OAuth state must fail with 403
+                replay_cb = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst.id}/integrations/github/callback/",
+                    {"code": "valid-code", "state": state},
+                    format="json",
+                )
+                self.assertEqual(replay_cb.status_code, status.HTTP_403_FORBIDDEN)
+
                 link_res = self.client.post(
                     f"/api/v1/tenants/institutions/{self.inst.id}/integrations/github/repos/link/",
                     {"repo_full_name": "aarav-gh/django-ledger", "create_evidence": True},
                     format="json",
                 )
                 self.assertEqual(link_res.status_code, status.HTTP_201_CREATED)
+                sync_res = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst.id}/integrations/github/repos/{link_res.data['id']}/sync/"
+                )
+                self.assertEqual(sync_res.status_code, status.HTTP_200_OK)
+                self.assertTrue(sync_res.data["queued"])
 
             disc = self.client.post(
                 f"/api/v1/tenants/institutions/{self.inst.id}/integrations/github/disconnect/"

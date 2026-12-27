@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { BrandMark } from "@/components/ui/BrandMark";
+import type { ServiceHealthStatus } from "@/types/api";
 
 type FooterLink = {
   label: string;
@@ -60,21 +61,25 @@ const FOOTER_COLUMNS: FooterColumn[] = [
 export function BrandFooter({
   systemStatus = "checking",
 }: {
-  systemStatus?: "checking" | "online" | "offline";
+  systemStatus?: ServiceHealthStatus;
 }) {
   const statusDot =
     systemStatus === "online"
       ? "bg-[#127a4d]"
-      : systemStatus === "offline"
-      ? "bg-[#ff5734]"
-      : "bg-[#fccc42]";
+      : systemStatus === "degraded"
+        ? "bg-[#fccc42]"
+        : systemStatus === "offline"
+          ? "bg-[#ff5734]"
+          : "bg-[#6e6a68]";
 
   const statusText =
     systemStatus === "online"
-      ? "Core API Online"
-      : systemStatus === "offline"
-      ? "Core API Offline"
-      : "Checking Status";
+      ? "CORE API · ONLINE"
+      : systemStatus === "degraded"
+        ? "CORE API · DEGRADED"
+        : systemStatus === "offline"
+          ? "CORE API · OFFLINE"
+          : "CORE API · CHECKING";
 
   return (
     <footer

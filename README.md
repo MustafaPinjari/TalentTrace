@@ -190,9 +190,15 @@ All secrets and service endpoints are loaded from environment variables (never c
 
 ---
 
-## 12. Running Each Application
+## 12. Running TalentTrace Locally
 
-| Application | Command | Default Local URL |
+Run **one command** from the repository root (`start-talenttrace.bat`) to validate PostgreSQL 16, launch **Core API** (`:8000`), **Agent API** (`:8001`), **Assessment Runner** (`:8002`), **Background Worker**, and **Next.js Web** (`:3000`) inside a single terminal with `CTRL+C` full child-tree shutdown:
+
+```cmd
+start-talenttrace.bat
+```
+
+| Application | Individual Command (Advanced) | Default Local URL |
 |---|---|---|
 | **Web (`apps/web`)** | `npm run dev` | `http://localhost:3000` |
 | **Core API (`services/core-api`)** | `.venv\Scripts\python manage.py runserver 8000` | `http://localhost:8000` |

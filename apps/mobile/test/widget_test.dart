@@ -88,12 +88,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Submit Evidence Artifact'), findsOneWidget);
 
-    // Switching institution switches verified role & route cleanly
+    // Switching institution switches verified role & multi-tab TPO workspace cleanly
     container.read(authControllerProvider.notifier).selectInstitution('inst-beta');
     await tester.pumpAndSettle();
 
-    expect(find.text('T&P OFFICER OPERATIONS WORKSPACE'), findsOneWidget);
-    expect(find.text('evidence.review'), findsOneWidget);
+    expect(find.text('Campus Verification & Drive Gate'), findsOneWidget);
+    await tester.tap(find.text('Reviews'));
+    await tester.pumpAndSettle();
+    expect(find.text('Evidence Verification Queue'), findsOneWidget);
 
     // 401 session expiration returns user to public flow cleanly
     container.read(authControllerProvider.notifier).handleSessionExpired();
@@ -152,8 +154,28 @@ void main() {
     await tester.tap(find.text('Demo Recruiter'));
     await tester.pumpAndSettle();
 
-    expect(find.text('CONSENT-SCOPED RECRUITER WORKSPACE'), findsOneWidget);
-    expect(find.text('Consented & Officer-Approved Talent Pool'), findsOneWidget);
+    expect(find.text('Verified Campus Pipeline'), findsOneWidget);
+    await tester.tap(find.text('Candidates'));
+    await tester.pumpAndSettle();
+    expect(find.text('Consented Candidate Dossiers'), findsOneWidget);
+
+    // Sign out and preview Demo University Admin
+    await tester.tap(find.byTooltip('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enter Workspace & Sign In'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Demo Admin'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Demo Admin'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Multi-Tenant RBAC & Audit Center'), findsOneWidget);
+    await tester.tap(find.text('Billing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Plan & Monthly Usage'), findsOneWidget);
   });
 
   testWidgets('Phase 3 mobile challenges, notifications, and placement offer acceptance work in Demo Mode', (

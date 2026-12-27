@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://talenttrace.dev/contracts/assessment-job.v1.json",
   "title": "AssessmentJobEnvelope",
-  "description": "Proposed contract for dispatching an isolated practical assessment job from core-api to assessment-runner.",
+  "description": "Signed contract for dispatching an isolated multi-runtime assessment job from core-api to assessment-runner.",
   "type": "object",
   "required": [
     "job_id",
@@ -22,7 +22,15 @@
     "submission_id": { "type": "string", "format": "uuid" },
     "runtime": {
       "type": "string",
-      "enum": ["python-3.12", "node-24", "dart-3"]
+      "enum": [
+        "python-3.12",
+        "node-20",
+        "postgres-16",
+        "java-21",
+        "go-1.22",
+        "cpp-17",
+        "rust-1.78"
+      ]
     },
     "limits": {
       "type": "object",
@@ -36,6 +44,7 @@
       }
     },
     "entrypoint": { "type": "string" },
+    "stdin": { "type": "string", "maxLength": 16384 },
     "issued_at": { "type": "string", "format": "date-time" },
     "expires_at": { "type": "string", "format": "date-time" }
   },

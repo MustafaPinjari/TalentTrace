@@ -1,3 +1,5 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
@@ -10,7 +12,13 @@ from rest_framework.views import APIView
 from audit.models import AuditEvent
 
 from .dashboard import build_rbac_matrix_payload, build_role_dashboard_payload
-from .models import Institution, InstitutionMembership
+from .models import (
+    Institution,
+    InstitutionInvitation,
+    InstitutionMembership,
+    MembershipRole,
+    MembershipStatus,
+)
 from .permissions import (
     HasPermissionCode,
     IsActiveTenantMember,
@@ -176,27 +184,131 @@ class InstitutionMembershipDetailView(TenantScopedViewMixin, APIView):
     def patch(self, request, institution_id, membership_id):
         verified = resolve_verified_membership(request, view=self)
         _reject_mismatched_client_tenant(request, verified.institution_id)
-        target = self._get_target_membership(request, membership_id)
 
-        serializer = MembershipUpdateSerializer(
-            target, data=request.data, partial=True
-        )
-        serializer.is_valid(raise_exception=True)
-        serializer.save()
-        AuditEvent.record(
-            institution=verified.institution,
-            actor=request.user,
-            action="membership.updated",
-            entity_type="InstitutionMembership",
-            entity_id=str(target.id),
-            summary=f"Updated {target.user.email} -> role={target.role}, status={target.status}, active={target.is_active}",
-            payload={
-                "role": target.role,
-                "status": target.status,
-                "is_active": target.is_active,
-            },
-        )
+        with transaction.atomic():
+            target = get_object_or_404(
+                InstitutionMembership.objects.select_for_update(of=("self",)).select_related("institution", "user"),
+                id=membership_id,
+            )
+            self.check_object_permissions(request, target)
+
+            serializer = MembershipUpdateSerializer(
+                target, data=request.data, partial=True
+            )
+            serializer.is_valid(raise_exception=True)
+            validated = serializer.validated_data
+
+            was_active_admin = (
+                target.role == MembershipRole.UNIVERSITY_ADMIN
+                and target.is_active
+                and target.status == MembershipStatus.ACTIVE
+            )
+            next_role = validated.get("role", target.role)
+            next_status = validated.get("status", target.status)
+            next_active = validated.get("is_active", target.is_active)
+            stays_active_admin = (
+                next_role == MembershipRole.UNIVERSITY_ADMIN
+                and next_active
+                and next_status == MembershipStatus.ACTIVE
+            )
+            if was_active_admin and not stays_active_admin:
+                active_admin_count = (
+                    InstitutionMembership.objects.select_for_update()
+                    .filter(
+                        institution_id=verified.institution_id,
+                        role=MembershipRole.UNIVERSITY_ADMIN,
+                        is_active=True,
+                        status=MembershipStatus.ACTIVE,
+                    )
+                    .count()
+                )
+                if active_admin_count <= 1:
+                    return Response(
+                        {
+                            "detail": (
+                                "Cannot deactivate or demote the last active University Admin "
+                                "for this institution."
+                            )
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+            serializer.save()
+            AuditEvent.record(
+                institution=verified.institution,
+                actor=request.user,
+                action="membership.updated",
+                entity_type="InstitutionMembership",
+                entity_id=str(target.id),
+                summary=f"Updated {target.user.email} -> role={target.role}, status={target.status}, active={target.is_active}",
+                payload={
+                    "role": target.role,
+                    "status": target.status,
+                    "is_active": target.is_active,
+                },
+            )
         return Response(self.serializer_class(target).data)
+
+
+class InvitationCreateSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    role = serializers.ChoiceField(choices=MembershipRole.choices)
+    ttl_hours = serializers.IntegerField(min_value=1, max_value=168, default=72)
+
+
+class InstitutionInvitationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = InstitutionInvitation
+        fields = ("id", "institution", "email", "role", "status", "expires_at", "accepted_at", "created_at")
+        read_only_fields = fields
+
+
+class InstitutionInvitationListCreateView(TenantScopedViewMixin, APIView):
+    """Lists institutional invitations or issues a SHA-256 token-hashed invitation."""
+
+    permission_by_method = {
+        "GET": "institution.membership.view",
+        "POST": "institution.membership.manage",
+    }
+    permission_classes = [IsAuthenticated, HasPermissionCode]
+    serializer_class = InstitutionInvitationSerializer
+
+    @extend_schema(operation_id="v1_tenants_invitations_list")
+    def get(self, request, institution_id):
+        membership = self.get_verified_membership()
+        qs = InstitutionInvitation.objects.filter(institution_id=membership.institution_id)[:100]
+        return Response(self.serializer_class(qs, many=True).data)
+
+    @extend_schema(operation_id="v1_tenants_invitations_create")
+    def post(self, request, institution_id):
+        membership = self.get_verified_membership()
+        _reject_mismatched_client_tenant(request, membership.institution_id)
+        ser = InvitationCreateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+
+        inv, raw_token = InstitutionInvitation.issue(
+            institution=membership.institution,
+            email=data["email"],
+            role=data["role"],
+            invited_by=request.user,
+            ttl_hours=data["ttl_hours"],
+        )
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action="membership.invitation_issued",
+            entity_type="InstitutionInvitation",
+            entity_id=str(inv.id),
+            summary=f"Issued {inv.role} invitation to {inv.email}",
+        )
+        return Response(
+            {
+                "invitation": self.serializer_class(inv).data,
+                "invite_token": raw_token,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class RecruiterScopedDirectoryView(TenantScopedViewMixin, APIView):

@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 
 import { BrandMark } from "@/components/ui/BrandMark";
-import { Badge, Button, Select } from "@/components/ui/Primitives";
+import { Badge, Button, Drawer, InlineAlert, Input, Select } from "@/components/ui/Primitives";
 import {
   getDashboardPath,
   ROLE_LABELS,
@@ -37,6 +37,7 @@ import {
   ROUTE_TO_ROLE,
   type DashboardRouteSlug,
 } from "@/config/navigation";
+import { ApiClientError, setActiveSessionHint } from "@/lib/api-client";
 import { authService } from "@/services/talenttrace";
 import type { MembershipSummary, UserProfile } from "@/types/domain";
 
@@ -104,14 +105,24 @@ export function DashboardShell({
   const [activeTab, setActiveTab] = useState("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteTokenInput, setInviteTokenInput] = useState("");
+  const [inviteMsg, setInviteMsg] = useState<string | null>(null);
+  const [inviteErr, setInviteErr] = useState<string | null>(null);
+  const [acceptingInvite, setAcceptingInvite] = useState(false);
 
   const loadSession = useCallback(async () => {
     setLoading(true);
     try {
       const profile = await authService.me();
       setUser(profile);
-    } catch {
-      router.replace("/");
+    } catch (err) {
+      setActiveSessionHint(false);
+      if (err instanceof ApiClientError && err.category === "session_expired") {
+        router.replace("/login?reason=session_expired");
+      } else {
+        router.replace("/login");
+      }
     } finally {
       setLoading(false);
     }
@@ -160,18 +171,49 @@ export function DashboardShell({
           <h1 className="text-lg font-bold">No active institution membership</h1>
           <p className="mt-2 text-sm text-[#4a4746]">
             Signed in as {user.email}, but your account holds no active institution
-            membership. Contact your university administrator.
+            membership. Contact your university administrator or redeem an invite token below.
           </p>
-          <Button
-            variant="secondary"
-            className="mt-4"
-            onClick={async () => {
-              await authService.logout();
-              router.replace("/");
+          <form
+            className="mt-4 space-y-2.5"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!inviteTokenInput.trim() || acceptingInvite) return;
+              setAcceptingInvite(true);
+              setInviteErr(null);
+              try {
+                await authService.acceptInvitation(inviteTokenInput.trim());
+                setInviteTokenInput("");
+                await loadSession();
+              } catch (err) {
+                setInviteErr(err instanceof ApiClientError ? err.message : "Failed to accept invitation.");
+              } finally {
+                setAcceptingInvite(false);
+              }
             }}
           >
-            Sign out
-          </Button>
+            <Input
+              value={inviteTokenInput}
+              onChange={(e) => setInviteTokenInput(e.target.value)}
+              placeholder="Paste institutional invite token..."
+              aria-label="Invitation token"
+            />
+            {inviteErr ? <InlineAlert tone="error" message={inviteErr} /> : null}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" variant="primary" disabled={acceptingInvite}>
+                {acceptingInvite ? "Activating..." : "Redeem Invite Token"}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  setActiveSessionHint(false);
+                  await authService.logout();
+                  router.replace("/");
+                }}
+              >
+                Sign out
+              </Button>
+            </div>
+          </form>
         </div>
       </div>
     );
@@ -236,6 +278,7 @@ export function DashboardShell({
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(STORAGE_KEY);
     }
+    setActiveSessionHint(false);
     await authService.logout();
     router.replace("/");
   }
@@ -337,6 +380,20 @@ export function DashboardShell({
             </p>
             <p className="truncate font-mono text-[11px] text-[#6e6a68]">{user.email}</p>
           </div>
+        ) : null}
+        {!collapsed ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setInviteMsg(null);
+              setInviteErr(null);
+              setInviteOpen(true);
+            }}
+            className="mb-2 w-full justify-start text-xs"
+          >
+            Redeem Invite Token
+          </Button>
         ) : null}
         <Button
           variant="secondary"
@@ -459,6 +516,49 @@ export function DashboardShell({
           </nav>
         ) : null}
       </div>
+      <Drawer
+        open={inviteOpen}
+        title="Redeem Institutional Invitation"
+        subtitle={`Signed in as ${user.email}`}
+        onClose={() => setInviteOpen(false)}
+      >
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!inviteTokenInput.trim() || acceptingInvite) return;
+            setAcceptingInvite(true);
+            setInviteErr(null);
+            setInviteMsg(null);
+            try {
+              await authService.acceptInvitation(inviteTokenInput.trim());
+              setInviteTokenInput("");
+              setInviteMsg("Invitation accepted! Reloading active memberships...");
+              await loadSession();
+            } catch (err) {
+              setInviteErr(err instanceof ApiClientError ? err.message : "Could not accept invitation.");
+            } finally {
+              setAcceptingInvite(false);
+            }
+          }}
+        >
+          <p className="text-sm text-[#4a4746]">
+            Paste the single-use invitation token issued to <strong>{user.email}</strong> to activate an institutional membership.
+          </p>
+          <Input
+            required
+            value={inviteTokenInput}
+            onChange={(e) => setInviteTokenInput(e.target.value)}
+            placeholder="Paste invitation token..."
+            aria-label="Invitation token"
+          />
+          {inviteErr ? <InlineAlert tone="error" message={inviteErr} /> : null}
+          {inviteMsg ? <InlineAlert tone="success" message={inviteMsg} /> : null}
+          <Button type="submit" variant="primary" disabled={acceptingInvite}>
+            {acceptingInvite ? "Accepting..." : "Accept Invitation"}
+          </Button>
+        </form>
+      </Drawer>
     </div>
   );
 }

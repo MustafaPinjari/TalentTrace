@@ -20,6 +20,7 @@ import {
   CareerGrowthIllustration,
 } from "@/components/illustrations/EditorialArtwork";
 import { BrandFooter } from "@/components/layout/BrandFooter";
+import { ServiceHealthBadge } from "@/components/shared/ServiceHealthBadge";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { Badge, Button } from "@/components/ui/Primitives";
 import { LoginScreen } from "@/features/authentication/LoginScreen";
@@ -122,11 +123,15 @@ const PIPELINE_STEPS = [
 
 export function LandingPage({
   onAuthenticated,
+  authStatusLabel = "NOT AUTHENTICATED",
+  sessionNotice,
 }: {
   onAuthenticated: (user: UserProfile) => void;
+  authStatusLabel?: "NOT AUTHENTICATED" | "SESSION EXPIRED";
+  sessionNotice?: string | null;
 }) {
   const [selectedEmail, setSelectedEmail] = useState<string>("");
-  const { coreStatus, agentStatus } = useServiceHealth();
+  const { coreStatus, agentStatus, coreDetail } = useServiceHealth();
 
   const scrollToSignIn = (emailHint?: string) => {
     if (emailHint) setSelectedEmail(emailHint);
@@ -159,12 +164,12 @@ export function LandingPage({
           </nav>
 
           <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap sm:gap-3">
-            <Badge
-              tone={coreStatus === "online" ? "success" : coreStatus === "offline" ? "danger" : "neutral"}
+            <ServiceHealthBadge
+              service="core"
+              status={coreStatus}
+              detail={coreDetail}
               className="hidden sm:inline-flex"
-            >
-              Core API · {coreStatus}
-            </Badge>
+            />
             <Link
               href="/login"
               className="hidden h-10 items-center rounded-xl border-[1.5px] border-[#d6d3cb] bg-white px-4 text-sm font-semibold text-[#151313] shadow-[0_3px_0_rgba(21,19,19,0.08)] transition-colors hover:border-[#151313] md:inline-flex"
@@ -243,7 +248,13 @@ export function LandingPage({
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <Badge tone="lavender">Interactive Verification Trace</Badge>
                 <span className="font-mono text-xs font-semibold text-[#5a3494]">
-                  {agentStatus === "online" ? "Agent API Connected" : "Core API Ready"}
+                  {agentStatus === "online"
+                    ? "Agent API · ONLINE"
+                    : agentStatus === "degraded"
+                      ? "Agent API · DEGRADED"
+                      : agentStatus === "offline"
+                        ? "Agent API · OFFLINE"
+                        : "Agent API · CHECKING"}
                 </span>
               </div>
               <div className="rounded-2xl border-2 border-[#151313] bg-[#f7f7f5] p-5 shadow-[0_4px_0_rgba(21,19,19,0.12)]">
@@ -255,10 +266,14 @@ export function LandingPage({
                     Live Role-Scoped Platform
                   </p>
                   <p className="text-xs text-[#4a4746]">
-                    Backed by Django Core API, PostgreSQL 16 RLS &amp; FastAPI orchestration
+                    Core API: {coreStatus.toUpperCase()} · {authStatusLabel} · PostgreSQL 16 RLS
                   </p>
                 </div>
-                <CheckCircle2 className="h-6 w-6 shrink-0 text-[#146c43]" />
+                <CheckCircle2
+                  className={`h-6 w-6 shrink-0 ${
+                    coreStatus === "online" ? "text-[#146c43]" : "text-[#a61d14]"
+                  }`}
+                />
               </div>
             </div>
           </div>
@@ -286,6 +301,7 @@ export function LandingPage({
             <LoginScreen
               embedded
               preselectedEmail={selectedEmail}
+              initialNotice={sessionNotice}
               onAuthenticated={onAuthenticated}
             />
           </div>
@@ -393,7 +409,7 @@ export function LandingPage({
               <div>
                 <h3 className="text-base font-bold text-[#151313]">PostgreSQL 16 RLS</h3>
                 <p className="mt-1 text-sm text-[#4a4746]">
-                  18 tenant-scoped tables protected by FORCE ROW LEVEL SECURITY and HMAC-signed
+                  38 tenant-scoped tables protected by FORCE ROW LEVEL SECURITY and HMAC-signed
                   transaction context.
                 </p>
               </div>

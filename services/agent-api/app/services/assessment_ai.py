@@ -419,5 +419,95 @@ def evaluate_code_defense_payload(
         "per_question": per_q,
         **llm_provider.provider_metadata,
         "inference_mode": "deterministic_dev_adapter",
+        "telemetry": llm_provider.last_usage,
         "needs_human_review": rec != "clear",
+    }
+
+
+def generate_question_variation_payload(
+    *,
+    skill_name: str,
+    base_title: str,
+    base_prompt: str,
+    difficulty: str = "intermediate",
+    correlation_id: str = "",
+) -> dict[str, Any]:
+    """Produces a safe parameterized variation of an approved question without leaking hidden tests."""
+    llm_data, mode = llm_provider.complete_json(
+        system_prompt=(
+            "Create a technical assessment question variation as JSON with keys: "
+            "'title', 'prompt_template', 'parameter_pool', 'evaluation_rubric'."
+        ),
+        user_prompt=f"Skill={skill_name}, Difficulty={difficulty}, Base={base_title}: {base_prompt}",
+        required_keys=["title", "prompt_template"],
+        correlation_id=correlation_id,
+    )
+    if llm_data:
+        return {
+            "title": str(llm_data["title"])[:200],
+            "prompt_template": str(llm_data["prompt_template"]),
+            "parameter_pool": llm_data.get("parameter_pool", {}),
+            "evaluation_rubric": llm_data.get("evaluation_rubric", []),
+            **llm_provider.provider_metadata,
+            "inference_mode": mode,
+            "telemetry": llm_provider.last_usage,
+        }
+    return {
+        "title": f"{base_title} (Variant)",
+        "prompt_template": f"[{skill_name} · {difficulty}] {base_prompt} Variant focus: {{{{focus_constraint}}}}.",
+        "parameter_pool": {
+            "focus_constraint": ["strict tenant isolation", "constant SQL query count", "input validation"]
+        },
+        "evaluation_rubric": ["Correctness", "Tenant safety", "Edge cases"],
+        **llm_provider.provider_metadata,
+        "inference_mode": "deterministic_dev_adapter",
+        "telemetry": llm_provider.last_usage,
+    }
+
+
+def generate_assessment_feedback_payload(
+    *,
+    target_skill: str,
+    deterministic_score: int,
+    submitted_notes: str,
+    plagiarism_score: int = 0,
+    correlation_id: str = "",
+) -> dict[str, Any]:
+    """Generates constructive, advisory formative feedback after an assessment submission."""
+    llm_data, mode = llm_provider.complete_json(
+        system_prompt=(
+            "Provide concise technical feedback as JSON with keys: "
+            "'strengths', 'improvement_areas', 'recommended_next_step'."
+        ),
+        user_prompt=(
+            f"Skill={target_skill}, DeterministicScore={deterministic_score}/100, "
+            f"ASTOverlap={plagiarism_score}%, Notes={submitted_notes[:1000]}"
+        ),
+        required_keys=["strengths", "improvement_areas", "recommended_next_step"],
+        correlation_id=correlation_id,
+    )
+    if llm_data:
+        return {
+            "strengths": llm_data["strengths"],
+            "improvement_areas": llm_data["improvement_areas"],
+            "recommended_next_step": llm_data["recommended_next_step"],
+            **llm_provider.provider_metadata,
+            "inference_mode": mode,
+            "telemetry": llm_provider.last_usage,
+            "advisory_only": True,
+        }
+    return {
+        "strengths": [
+            f"Completed {target_skill} evaluation submission ({deterministic_score}/100 deterministic score)."
+        ],
+        "improvement_areas": [
+            "Ensure explicit server-side institution_id filtering and parameterized boundary tests."
+            if deterministic_score < 85
+            else "Expand boundary concurrency and failure-mode test coverage."
+        ],
+        "recommended_next_step": "Complete Code Defense and await T&P Officer verification review.",
+        **llm_provider.provider_metadata,
+        "inference_mode": "deterministic_dev_adapter",
+        "telemetry": llm_provider.last_usage,
+        "advisory_only": True,
     }

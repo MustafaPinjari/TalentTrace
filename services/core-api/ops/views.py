@@ -150,3 +150,16 @@ class OpsJobRetryView(TenantScopedViewMixin, APIView):
         job.save(update_fields=["status", "attempts", "updated_at"])
         updated = execute_job(job)
         return Response(self.serializer_class(updated).data)
+
+
+class OpsMetricsView(TenantScopedViewMixin, APIView):
+    """Exposes institutional telemetry, HTTP latency histograms, and queue depth metrics."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("ops.monitor.view")]
+
+    @extend_schema(operation_id="v1_ops_metrics")
+    def get(self, request, institution_id):
+        from .metrics import collect_metrics_snapshot
+
+        membership = self.get_verified_membership()
+        return Response(collect_metrics_snapshot(institution_id=membership.institution_id))

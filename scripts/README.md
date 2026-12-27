@@ -1,15 +1,22 @@
 # TalentTrace Utility Scripts (`scripts/`)
 
-Windows batch launchers and helper scripts for running TalentTrace locally without Docker or Kubernetes.
+Windows startup orchestration and maintenance scripts for running TalentTrace locally without Docker or Kubernetes.
 
-## Available Launchers
+## Primary Single-Terminal Startup
+
+Run the master script in the repository root (`start-talenttrace.bat`):
+
+```cmd
+start-talenttrace.bat
+```
+
+Backed by `scripts\orchestrator.ps1`, this single terminal checks PostgreSQL 16 connectivity (`config.settings`), runs migrations + demo seeding, launches **Core API** (`:8000`), **Agent API** (`:8001`), **Assessment Runner** (`:8002`), **Background Worker**, and **Next.js Web** (`:3000`), streams prefixed logs, monitors service health, and terminates all child process trees cleanly on `CTRL+C`.
+
+## Retained Maintenance & Test Scripts
 
 | Script | Purpose |
 |---|---|
-| `scripts\start-demo.bat` | One-click launch in local SQLite mode (`config.settings_test`) with auto-seeded demo accounts + `agent-api` + `web`. |
-| `scripts\start-all.bat` | Launches `core-api` (`:8000`), `agent-api` (`:8001`), and `web` (`:3000`) in separate terminal windows. Pass `--sqlite` to run `core-api` with `config.settings_test` instead of PostgreSQL. |
-| `scripts\run-core-api.bat` | Auto-creates `.env` from `.env.example` if missing, runs `manage.py check`, `manage.py migrate`, and starts Django on port `8000`. Supports `--sqlite` for explicit SQLite test mode. |
-| `scripts\run-agent-api.bat` | Auto-creates `.env` from `.env.example` if missing and starts FastAPI + Uvicorn on port `8001`. |
-| `scripts\run-web.bat` | Auto-creates `.env.local` from `.env.example` if missing and starts Next.js (`npm.cmd run dev`) on port `3000`. |
-| `scripts\run-mobile.bat` | Runs `flutter pub get` and `flutter run` in `apps/mobile`. |
-| `scripts\run-tests.bat` | Runs Core API checks/OpenAPI validation/tests (`config.settings_test`), Agent API `unittest`, and Web ESLint. |
+| `start-talenttrace.bat` (repo root) | **Only normal development startup script.** Starts all required services in one terminal with PostgreSQL 16 and stops everything on `CTRL+C`. |
+| `scripts\setup-postgres.bat` | One-time interactive PostgreSQL role/database setup helper (`scripts\setup-postgres.sql`). |
+| `scripts\run-tests.bat` | Automated backend/agent/web lint & test runner. |
+| `scripts\load_test.py` | Concurrency benchmark & PostgreSQL `EXPLAIN ANALYZE` script. |

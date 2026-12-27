@@ -7,14 +7,15 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app.adapters import RUNTIME_ADAPTERS
 from app.ast_plagiarism import analyze_code_plagiarism
 from app.config import get_runner_settings
 from app.sandbox import execute_assessment_job, is_docker_available
 
 app = FastAPI(
     title="TalentTrace Assessment Runner",
-    version="0.1.0",
-    description="HMAC-authenticated container sandbox execution and AST plagiarism service.",
+    version="0.2.0",
+    description="HMAC-authenticated multi-runtime container sandbox execution and AST plagiarism service.",
 )
 
 
@@ -33,11 +34,13 @@ class PlagiarismAnalyzeRequest(BaseModel):
 
 @app.get("/health")
 def health() -> dict[str, Any]:
+    docker_ok = is_docker_available()
     return {
         "status": "ok",
         "service": "assessment-runner",
-        "container_runtime_available": is_docker_available(),
-        "isolation_mode": "docker_nocap_nonetwork" if is_docker_available() else "blocked_no_runtime",
+        "container_runtime_available": docker_ok,
+        "isolation_mode": "docker_nocap_seccomp_nonetwork" if docker_ok else "blocked_no_runtime",
+        "supported_runtimes": sorted(RUNTIME_ADAPTERS.keys()),
     }
 
 
@@ -48,7 +51,9 @@ def ready() -> dict[str, Any]:
     return {
         "ready": bool(cfg.signing_key),
         "container_runtime_available": docker_ok,
-        "isolation_mode": "docker_nocap_nonetwork" if docker_ok else "blocked_no_runtime",
+        "seccomp_profile_loaded": bool(cfg.seccomp_profile_path and cfg.seccomp_profile_path.exists()),
+        "supported_runtimes": sorted(RUNTIME_ADAPTERS.keys()),
+        "isolation_mode": "docker_nocap_seccomp_nonetwork" if docker_ok else "blocked_no_runtime",
     }
 
 

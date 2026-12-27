@@ -25,6 +25,7 @@ import {
   DashboardLoadingSkeleton,
   EmptyState,
   InlineAlert,
+  Input,
   Select,
 } from "@/components/ui/Primitives";
 import { ROLE_LABELS } from "@/config/navigation";
@@ -33,6 +34,8 @@ import {
   ReportsAndBankPanel,
 } from "@/features/placement/Phase3SharedPanels";
 import { AchievementBadgesGallery } from "@/features/badges/AchievementBadgesGallery";
+import { EnterpriseGovernancePanel } from "@/features/administration/EnterpriseGovernancePanel";
+import { SecuritySettingsPanel } from "@/features/authentication/SecuritySettingsPanel";
 import { ApiClientError } from "@/lib/api-client";
 import { tenantService } from "@/services/talenttrace";
 import type {
@@ -42,6 +45,7 @@ import type {
   DashboardOverviewResponse,
   Department,
   DriveApplication,
+  InstitutionInvitationRecord,
   InstitutionalReportResponse,
   InstitutionMembershipRecord,
   MembershipRole,
@@ -77,6 +81,11 @@ export function AdminDashboard({
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [badgeCollection, setBadgeCollection] = useState<BadgeCollectionResponse | null>(null);
   const [badgeDefs, setBadgeDefs] = useState<BadgeDefinitionRecord[]>([]);
+  const [invitations, setInvitations] = useState<InstitutionInvitationRecord[]>([]);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<MembershipRole>("student");
+  const [issuedToken, setIssuedToken] = useState<string | null>(null);
+  const [issuingInvite, setIssuingInvite] = useState(false);
   const [confirmToggleMem, setConfirmToggleMem] =
     useState<InstitutionMembershipRecord | null>(null);
   const [togglingMem, setTogglingMem] = useState(false);
@@ -110,6 +119,7 @@ export function AdminDashboard({
         notifRes,
         badgeColRes,
         badgeDefsRes,
+        invRes,
       ] = await Promise.all([
         tenantService.getDashboard(instId),
         tenantService.listMemberships(instId),
@@ -125,6 +135,7 @@ export function AdminDashboard({
         tenantService.listNotifications(instId).catch(() => []),
         tenantService.getBadgeCollection(instId, { scope: "all" }).catch(() => null),
         tenantService.listBadgeDefinitions(instId).catch(() => []),
+        tenantService.listInvitations(instId).catch(() => []),
       ]);
       setOverview(dash);
       setMemberships(mems);
@@ -140,6 +151,7 @@ export function AdminDashboard({
       setNotifications(notifRes);
       setBadgeCollection(badgeColRes);
       setBadgeDefs(badgeDefsRes);
+      setInvitations(invRes);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load admin governance.");
     } finally {
@@ -306,11 +318,95 @@ export function AdminDashboard({
       ) : null}
 
       {activeTab === "memberships" ? (
-        <Panel
-          title="User & Institutional Membership Governance"
-          subtitle="All membership role and activation updates emit an immutable AuditEvent."
-        >
-          <div className="space-y-3">
+        <div className="space-y-6">
+          <Panel
+            title="Issue Institutional User Invitation"
+            subtitle="Generate an email-bound SHA-256 single-use invitation token for onboarding institutional users."
+          >
+            <form
+              className="grid gap-3 sm:grid-cols-3"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!inviteEmail.trim() || issuingInvite) return;
+                setIssuingInvite(true);
+                setIssuedToken(null);
+                try {
+                  const res = await tenantService.createInvitation(instId, {
+                    email: inviteEmail.trim(),
+                    role: inviteRole,
+                    ttl_hours: 72,
+                  });
+                  setIssuedToken(res.invite_token);
+                  setInviteEmail("");
+                  await refresh();
+                  notify(`Issued ${inviteRole} invitation for ${res.invitation.email}.`);
+                } catch (err) {
+                  fail(err);
+                } finally {
+                  setIssuingInvite(false);
+                }
+              }}
+            >
+              <Input
+                type="email"
+                required
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="new.member@institution.edu"
+              />
+              <Select
+                aria-label="Invited role"
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value as MembershipRole)}
+              >
+                <option value="student">Student</option>
+                <option value="tp_officer">T&amp;P Officer</option>
+                <option value="recruiter">Recruiter</option>
+                <option value="university_admin">University Admin</option>
+              </Select>
+              <Button type="submit" variant="primary" size="sm" disabled={issuingInvite}>
+                {issuingInvite ? "Issuing..." : "Send Invitation"}
+              </Button>
+            </form>
+            {issuedToken ? (
+              <div className="mt-4 rounded-xl border border-[#8dd9b0] bg-[#dcf7e8]/60 p-3 text-xs">
+                <p className="font-bold text-[#146c43]">
+                  One-time Invite Token (hashed server-side; share securely with invitee):
+                </p>
+                <p
+                  data-testid="issued-invite-token"
+                  className="mt-1 break-all font-mono text-[#151313]"
+                >
+                  {issuedToken}
+                </p>
+              </div>
+            ) : null}
+            {invitations.length > 0 ? (
+              <div className="mt-4 space-y-2 border-t border-[#e2dfd7] pt-4">
+                <p className="text-xs font-bold text-[#4a4746]">Recent Invitations ({invitations.length})</p>
+                {invitations.slice(0, 8).map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e2dfd7] bg-[#f7f7f5] px-3.5 py-2 text-xs"
+                  >
+                    <span className="font-mono font-semibold text-[#151313]">{inv.email}</span>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="lavender">{ROLE_LABELS[inv.role]}</Badge>
+                      <StatusBadge tone={inv.status === "accepted" ? "success" : inv.status === "pending" ? "yellow" : "neutral"}>
+                        {inv.status}
+                      </StatusBadge>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </Panel>
+
+          <Panel
+            title="User & Institutional Membership Governance"
+            subtitle="All membership role and activation updates emit an immutable AuditEvent. Last active admin cannot be demoted."
+          >
+            <div className="space-y-3">
             {memberships.map((m) => (
               <div
                 key={m.id}
@@ -356,8 +452,9 @@ export function AdminDashboard({
                 </div>
               </div>
             ))}
-          </div>
-        </Panel>
+            </div>
+          </Panel>
+        </div>
       ) : null}
 
       {activeTab === "rbac" ? (
@@ -477,8 +574,8 @@ export function AdminDashboard({
                 <p className="mt-1.5 font-medium text-[#151313]">{ev.summary}</p>
               </div>
             ))}
-          </div>
-        </Panel>
+            </div>
+          </Panel>
       ) : null}
 
       {activeTab === "compliance" ? (
@@ -515,6 +612,8 @@ export function AdminDashboard({
             onNotify={notify}
             onFail={fail}
           />
+          <EnterpriseGovernancePanel instId={instId} onNotify={notify} onFail={fail} />
+          <SecuritySettingsPanel onNotify={notify} onFail={fail} />
         </div>
       ) : null}
 

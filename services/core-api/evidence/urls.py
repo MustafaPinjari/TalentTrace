@@ -7,6 +7,8 @@ from .views import (
     EvidenceListCreateView,
     EvidenceResubmitView,
     EvidenceRevisionListView,
+    EvidenceScanView,
+    EvidenceSignedUrlView,
     EvidenceVerifyView,
 )
 
@@ -47,5 +49,15 @@ urlpatterns = [
         "institutions/<uuid:institution_id>/evidence/<uuid:evidence_id>/download/",
         EvidenceDownloadView.as_view(),
         name="evidence-download",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/evidence/<uuid:evidence_id>/signed-url/",
+        EvidenceSignedUrlView.as_view(),
+        name="evidence-signed-url",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/evidence/<uuid:evidence_id>/scan/",
+        EvidenceScanView.as_view(),
+        name="evidence-scan",
     ),
 ]

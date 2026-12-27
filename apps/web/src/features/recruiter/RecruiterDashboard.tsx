@@ -83,6 +83,7 @@ export function RecruiterDashboard({
   const [candidateSearch, setCandidateSearch] = useState("");
   const [openRevId, setOpenRevId] = useState<string | null>(null);
   const [dossierStudent, setDossierStudent] = useState<StudentProfile | null>(null);
+  const [creatingDrive, setCreatingDrive] = useState(false);
 
   const notify = useCallback((msg: string) => {
     setNotice(msg);
@@ -247,6 +248,8 @@ export function RecruiterDashboard({
               className="grid gap-3.5 sm:grid-cols-2"
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (creatingDrive) return;
+                setCreatingDrive(true);
                 try {
                   await tenantService.createDrive(instId, {
                     company_name: companyName,
@@ -263,6 +266,8 @@ export function RecruiterDashboard({
                   notify("Published placement drive.");
                 } catch (err) {
                   fail(err);
+                } finally {
+                  setCreatingDrive(false);
                 }
               }}
             >
@@ -299,8 +304,8 @@ export function RecruiterDashboard({
                 placeholder="Compensation package"
               />
               <div className="sm:col-span-2 flex flex-wrap gap-3">
-                <Button type="submit" variant="primary" size="sm">
-                  Create Job Drive
+                <Button type="submit" variant="primary" size="sm" disabled={creatingDrive}>
+                  {creatingDrive ? "Creating..." : "Create Job Drive"}
                 </Button>
                 <Button
                   size="sm"

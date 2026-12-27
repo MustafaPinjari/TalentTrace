@@ -1,13 +1,63 @@
-"""Notification dispatcher honoring user preferences, idempotency, and SMTP configuration."""
+"""Notification dispatcher honoring user preferences, idempotency, templates, and retry queueing."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from django.conf import settings
-from django.core.mail import get_connection, EmailMessage
+from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db import IntegrityError
 from django.utils import timezone
 
 from .models import Notification, NotificationPreference
+from .templates import render_email_bundle
+
+
+def send_templated_email(
+    *,
+    recipient_email: str,
+    subject: str,
+    template_key: str = "system",
+    context: dict[str, Any] | None = None,
+    notification_id: str | None = None,
+    institution_id=None,
+) -> dict[str, Any]:
+    """Delivers one templated multipart email via configured SMTP without fabricating delivery."""
+    if not (settings.EMAIL_HOST or "").strip():
+        return {"delivered": False, "status": "skipped_unconfigured"}
+
+    ctx = context or {}
+    plain_text, html_body = render_email_bundle(
+        template_key=template_key,
+        title=ctx.get("title") or subject,
+        body=ctx.get("body") or "",
+        institution_name=ctx.get("institution_name") or "TalentTrace",
+        action_url=ctx.get("action_url") or "",
+        metadata=ctx.get("metadata"),
+    )
+    conn = get_connection(
+        backend="django.core.mail.backends.smtp.EmailBackend",
+        host=settings.EMAIL_HOST,
+        port=settings.EMAIL_PORT,
+        username=settings.EMAIL_HOST_USER,
+        password=settings.EMAIL_HOST_PASSWORD,
+        use_tls=settings.EMAIL_USE_TLS,
+        timeout=5,
+    )
+    msg = EmailMultiAlternatives(
+        subject=subject,
+        body=plain_text,
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[recipient_email],
+        connection=conn,
+    )
+    msg.attach_alternative(html_body, "text/html")
+    msg.send(fail_silently=False)
+
+    delivered_status = f"sent_{timezone.now().strftime('%Y%m%d')}"
+    if notification_id:
+        Notification.objects.filter(id=notification_id).update(email_status=delivered_status)
+    return {"delivered": True, "status": delivered_status}
 
 
 def dispatch_notification(
@@ -20,8 +70,10 @@ def dispatch_notification(
     entity_type: str = "",
     entity_id: str = "",
     idempotency_key: str = "",
+    action_url: str = "",
+    metadata: dict[str, Any] | None = None,
 ) -> Notification | None:
-    """Creates idempotent in-app notification and sends email only when SMTP is configured."""
+    """Creates idempotent in-app notification and sends templated email with worker retry on SMTP failure."""
     if recipient is None:
         return None
 
@@ -50,34 +102,31 @@ def dispatch_notification(
         return existing
 
     email_status = "disabled_by_user"
+    should_enqueue_retry = False
     if prefs.email_enabled:
         if (settings.EMAIL_HOST or "").strip():
             try:
-                conn = get_connection(
-                    backend="django.core.mail.backends.smtp.EmailBackend",
-                    host=settings.EMAIL_HOST,
-                    port=settings.EMAIL_PORT,
-                    username=settings.EMAIL_HOST_USER,
-                    password=settings.EMAIL_HOST_PASSWORD,
-                    use_tls=settings.EMAIL_USE_TLS,
-                    timeout=5,
-                )
-                msg = EmailMessage(
+                res = send_templated_email(
+                    recipient_email=recipient.email,
                     subject=f"[TalentTrace] {title}",
-                    body=body,
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    to=[recipient.email],
-                    connection=conn,
+                    template_key=category,
+                    context={
+                        "title": title,
+                        "body": body,
+                        "institution_name": getattr(institution, "name", "TalentTrace"),
+                        "action_url": action_url,
+                        "metadata": metadata or {},
+                    },
                 )
-                msg.send(fail_silently=False)
-                email_status = f"sent_{timezone.now().strftime('%Y%m%d')}"
+                email_status = res["status"]
             except Exception:
-                email_status = "smtp_error"
+                email_status = "smtp_error_queued_retry"
+                should_enqueue_retry = True
         else:
             email_status = "skipped_unconfigured"
 
     try:
-        return Notification.objects.create(
+        notif = Notification.objects.create(
             institution=institution,
             recipient=recipient,
             category=category,
@@ -94,3 +143,28 @@ def dispatch_notification(
             recipient=recipient,
             idempotency_key=key,
         ).first()
+
+    if should_enqueue_retry:
+        from ops.queue import enqueue_job
+
+        enqueue_job(
+            institution=institution,
+            job_type="send_email",
+            idempotency_key=f"email_retry:{notif.id}",
+            payload={
+                "recipient_email": recipient.email,
+                "subject": f"[TalentTrace] {title}",
+                "template_key": category,
+                "notification_id": str(notif.id),
+                "context": {
+                    "title": title,
+                    "body": body,
+                    "institution_name": getattr(institution, "name", "TalentTrace"),
+                    "action_url": action_url,
+                    "metadata": metadata or {},
+                },
+            },
+            created_by=recipient,
+        )
+
+    return notif

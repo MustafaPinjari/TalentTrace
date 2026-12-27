@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../shared/role_dashboard_scaffold.dart';
+import '../admin/admin_mobile_workspace.dart';
+import '../recruiter/recruiter_mobile_workspace.dart';
 import '../student/student_mobile_workspace.dart';
+import '../tpo/tpo_mobile_workspace.dart';
 
 class StudentDashboardScreen extends StatelessWidget {
   const StudentDashboardScreen({super.key});
@@ -17,13 +19,7 @@ class TpoDashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const RoleDashboardScaffold(
-      expectedRole: 'tp_officer',
-      roleHeadline: 'T&P OFFICER OPERATIONS WORKSPACE',
-      privacyBanner:
-          'Institutional T&P scope active: operational evidence verification, '
-          'practical assessment grading, and human-in-the-loop placement eligibility.',
-    );
+    return const TpoMobileWorkspace();
   }
 }
 
@@ -32,13 +28,7 @@ class RecruiterDashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const RoleDashboardScaffold(
-      expectedRole: 'recruiter',
-      roleHeadline: 'CONSENT-SCOPED RECRUITER WORKSPACE',
-      privacyBanner:
-          'Consent filter enforced server-side: only recruiter-visible candidates '
-          'with human-verified evidence and approved placement applications appear.',
-    );
+    return const RecruiterMobileWorkspace();
   }
 }
 
@@ -47,12 +37,6 @@ class AdminDashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const RoleDashboardScaffold(
-      expectedRole: 'university_admin',
-      roleHeadline: 'UNIVERSITY GOVERNANCE & AUDIT WORKSPACE',
-      privacyBanner:
-          'Separation of duties enforced: manage institutional memberships, inspect RBAC policies, '
-          'and verify append-only SHA-256 audit chains without modifying operational approvals.',
-    );
+    return const AdminMobileWorkspace();
   }
 }

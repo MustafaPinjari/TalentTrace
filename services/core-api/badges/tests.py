@@ -204,6 +204,18 @@ class BadgeSystemTests(TestCase):
             status.HTTP_404_NOT_FOUND,
         )
 
+        # Even if peer enables consent while SUSPENDED, Recruiter must NOT see their badges
+        with db_tenant_context(self.inst.id):
+            self.peer.is_recruiter_visible = True
+            self.peer.status = StudentProfile.Status.SUSPENDED
+            self.peer.save(update_fields=["is_recruiter_visible", "status"])
+        rec_res2 = self.client.get(f"/api/v1/tenants/institutions/{self.inst.id}/badges/")
+        self.assertNotIn(str(self.peer.id), {item["student_id"] for item in rec_res2.data["earned"]})
+        self.assertEqual(
+            self.client.get(f"/api/v1/tenants/institutions/{self.inst.id}/badges/?student_id={self.peer.id}").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
         # Admin revokes an award -> excluded from earned & fails verification code
         self.client.force_authenticate(user=self.adm_user)
         aw_id = own_res.data["earned"][0]["id"]

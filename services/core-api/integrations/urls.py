@@ -7,6 +7,9 @@ from .views import (
     GitHubLinkRepoView,
     GitHubRepositoriesView,
     GitHubStatusView,
+    GitHubSyncRepoView,
+    SISConnectorStatusView,
+    SISReconcileView,
 )
 
 app_name = "integrations"
@@ -41,5 +44,20 @@ urlpatterns = [
         "institutions/<uuid:institution_id>/integrations/github/repos/link/",
         GitHubLinkRepoView.as_view(),
         name="github-repo-link",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/integrations/github/repos/<uuid:repo_id>/sync/",
+        GitHubSyncRepoView.as_view(),
+        name="github-repo-sync",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/integrations/sis/",
+        SISConnectorStatusView.as_view(),
+        name="sis-status",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/integrations/sis/reconcile/",
+        SISReconcileView.as_view(),
+        name="sis-reconcile",
     ),
 ]

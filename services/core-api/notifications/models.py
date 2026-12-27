@@ -79,3 +79,37 @@ class Notification(TenantScopedModel):
 
     def __str__(self) -> str:
         return f"[{self.category}] {self.title}"
+
+
+class DevicePushToken(TenantScopedModel):
+    """Registered FCM / APNs / WebPush device token scoped to user + institution."""
+
+    class Platform(models.TextChoices):
+        ANDROID = "android", "Android (FCM)"
+        IOS = "ios", "iOS (APNs)"
+        WEB = "web", "Web Push"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="push_device_tokens",
+    )
+    platform = models.CharField(max_length=16, choices=Platform.choices, default=Platform.ANDROID)
+    device_token = models.CharField(max_length=512)
+    device_label = models.CharField(max_length=120, blank=True)
+    is_active = models.BooleanField(default=True)
+    last_seen_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "notifications_device_token"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["institution", "user", "device_token"],
+                name="uniq_push_token_inst_user",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"PushToken({self.platform}, user={self.user_id}, active={self.is_active})"

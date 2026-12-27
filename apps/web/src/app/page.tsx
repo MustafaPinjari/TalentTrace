@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { getDashboardPath } from "@/config/navigation";
+import { ApiClientError, setActiveSessionHint } from "@/lib/api-client";
 import { authService } from "@/services/talenttrace";
 import type { UserProfile } from "@/types/domain";
 
@@ -13,6 +14,10 @@ export default function HomePage() {
   const router = useRouter();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [authStatusLabel, setAuthStatusLabel] = useState<"NOT AUTHENTICATED" | "SESSION EXPIRED">(
+    "NOT AUTHENTICATED",
+  );
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
   useEffect(() => {
     authService
@@ -24,7 +29,16 @@ export default function HomePage() {
           router.replace(getDashboardPath(first.role, first.institution_id));
         }
       })
-      .catch(() => setUser(null))
+      .catch((err) => {
+        setUser(null);
+        setActiveSessionHint(false);
+        if (err instanceof ApiClientError && err.category === "session_expired") {
+          setAuthStatusLabel("SESSION EXPIRED");
+          setSessionNotice("SESSION EXPIRED · Your previous session expired. Please sign in again.");
+        } else {
+          setAuthStatusLabel("NOT AUTHENTICATED");
+        }
+      })
       .finally(() => setCheckingSession(false));
   }, [router]);
 
@@ -40,6 +54,8 @@ export default function HomePage() {
   if (!user) {
     return (
       <LandingPage
+        authStatusLabel={authStatusLabel}
+        sessionNotice={sessionNotice}
         onAuthenticated={(loggedInUser) => {
           setUser(loggedInUser);
           const first = loggedInUser.memberships[0];

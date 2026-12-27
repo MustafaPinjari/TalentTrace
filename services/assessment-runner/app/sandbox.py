@@ -1,8 +1,7 @@
-"""Isolated container execution engine and signed callback dispatcher."""
+"""Isolated multi-runtime container execution engine and signed callback dispatcher."""
 
 from __future__ import annotations
 
-import json
 import re
 import shutil
 import subprocess
@@ -14,12 +13,9 @@ from typing import Any, Callable
 
 import httpx
 
+from app.adapters import get_runtime_adapter
 from app.config import RunnerSettings, get_runner_settings
 from app.security import sanitize_output, sign_envelope, validate_job_envelope
-
-_PYTEST_SUMMARY_RE = re.compile(
-    r"(?:(?P<passed>\d+)\s+passed)?[, ]*(?:(?P<failed>\d+)\s+failed)?[, ]*(?:(?P<errors>\d+)\s+error)?"
-)
 
 
 def is_docker_available() -> bool:
@@ -39,32 +35,49 @@ def is_docker_available() -> bool:
         return False
 
 
+def _safe_entrypoint(raw: str) -> str:
+    cleaned = raw.strip()
+    if any(ch in cleaned for ch in (";", "&", "|", "$", "`", "<", ">", "(", ")", "\n", "\r")):
+        raise ValueError("Unsafe shell metacharacters rejected in entrypoint.")
+    if not cleaned or not re.fullmatch(r"[A-Za-z0-9_.\- /+=]+", cleaned):
+        raise ValueError("Unsafe entrypoint characters rejected.")
+    return cleaned
+
+
 def build_docker_sandbox_command(
     *,
     job: dict[str, Any],
     workspace_dir: Path,
     settings: RunnerSettings,
 ) -> list[str]:
-    """Builds hardened read-only container invocation with zero network and dropped capabilities."""
+    """Builds hardened read-only container invocation with zero network, seccomp, and dropped caps."""
     limits = job["limits"]
-    entrypoint = job["entrypoint"].replace(";", "").replace("&", "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_.\- /]+", entrypoint):
-        raise ValueError("Unsafe entrypoint characters rejected.")
+    runtime_id = job["runtime"]
+    adapter = get_runtime_adapter(runtime_id)
+    image = settings.runtime_images.get(runtime_id, adapter.default_image)
+    entrypoint = _safe_entrypoint(job.get("entrypoint") or adapter.default_entrypoint)
+    shell_cmd = f"{adapter.compile_step} && {entrypoint}" if adapter.compile_step else entrypoint
+
+    sec_opts = ["--cap-drop=ALL", "--security-opt=no-new-privileges:true"]
+    if settings.seccomp_profile_path and settings.seccomp_profile_path.exists():
+        sec_opts.extend(["--security-opt", f"seccomp={settings.seccomp_profile_path}"])
+    if settings.apparmor_profile:
+        sec_opts.extend(["--security-opt", f"apparmor={settings.apparmor_profile}"])
 
     return [
         "docker",
         "run",
         "--rm",
+        "-i",
         "--network=none",
         "--read-only",
         "--tmpfs",
-        "/tmp:rw,noexec,nosuid,nodev,size=64m",
+        f"/tmp:rw,noexec,nosuid,nodev,size={adapter.tmpfs_size}" if not adapter.supports_compiled_binary else f"/tmp:rw,nosuid,nodev,size={adapter.tmpfs_size}",
         f"--cpus={limits['cpu_cores']}",
         f"--memory={limits['memory_mb']}m",
         f"--memory-swap={limits['memory_mb']}m",
         f"--pids-limit={limits['max_pids']}",
-        "--cap-drop=ALL",
-        "--security-opt=no-new-privileges",
+        *sec_opts,
         "--user=65534:65534",
         "-e",
         "HOME=/tmp",
@@ -74,15 +87,16 @@ def build_docker_sandbox_command(
         f"{str(workspace_dir)}:/workspace:ro",
         "-w",
         "/workspace",
-        settings.docker_python_image,
+        image,
         "sh",
         "-c",
-        entrypoint,
+        shell_cmd,
     ]
 
 
 def parse_test_counts(output: str, returncode: int) -> tuple[int, int, int]:
-    """Extracts deterministic test counts from pytest or unittest runner stdout."""
+    """Extracts deterministic test counts across Python, Node, Go, Rust, SQL, and compiled runners."""
+    # Python unittest
     m_unit = re.search(r"Ran\s+(\d+)\s+test", output)
     if m_unit:
         total = int(m_unit.group(1))
@@ -96,11 +110,34 @@ def parse_test_counts(output: str, returncode: int) -> tuple[int, int, int]:
         failed = min(total, max(failed, 1 if returncode != 0 else 0))
         return total, max(0, total - failed), failed
 
+    # Rust cargo/rustc --test: "test result: ok. X passed; Y failed;"
+    m_rust = re.search(r"test result:.*?(\d+)\s+passed;\s+(\d+)\s+failed", output)
+    if m_rust:
+        p, f = int(m_rust.group(1)), int(m_rust.group(2))
+        return p + f, p, f
+
+    # Node --test: "# pass X" / "# fail Y"
+    m_node_p = re.search(r"#\s*pass\s+(\d+)", output)
+    m_node_f = re.search(r"#\s*fail\s+(\d+)", output)
+    if m_node_p or m_node_f:
+        p = int(m_node_p.group(1)) if m_node_p else 0
+        f = int(m_node_f.group(1)) if m_node_f else 0
+        return p + f, p, f
+
+    # Go test: count "--- PASS:" and "--- FAIL:"
+    go_passes = len(re.findall(r"^--- PASS:", output, re.MULTILINE))
+    go_fails = len(re.findall(r"^--- FAIL:", output, re.MULTILINE))
+    if go_passes or go_fails:
+        return go_passes + go_fails, go_passes, go_fails
+
     passed_m = re.search(r"(\d+)\s+passed", output)
     failed_m = re.search(r"(\d+)\s+failed", output)
-    passed = int(passed_m.group(1)) if passed_m else (1 if returncode == 0 else 0)
-    failed = int(failed_m.group(1)) if failed_m else (0 if returncode == 0 else 1)
-    return passed + failed, passed, failed
+    if passed_m or failed_m:
+        p = int(passed_m.group(1)) if passed_m else 0
+        f = int(failed_m.group(1)) if failed_m else (0 if returncode == 0 else 1)
+        return p + f, p, f
+
+    return (1, 1, 0) if returncode == 0 else (1, 0, 1)
 
 
 def post_signed_callback(
@@ -151,9 +188,11 @@ def execute_assessment_job(
     if not ok:
         raise PermissionError(reason)
 
+    get_runtime_adapter(envelope["runtime"])
     job_id = envelope["job_id"]
     submission_id = envelope["submission_id"]
     timeout_seconds = int(envelope["limits"]["timeout_seconds"])
+    stdin_data = envelope.get("stdin") or ""
     t0 = time.monotonic()
 
     if not docker_available_fn():
@@ -199,6 +238,7 @@ def execute_assessment_job(
         try:
             proc = run_command_fn(
                 cmd,
+                input=stdin_data,
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,

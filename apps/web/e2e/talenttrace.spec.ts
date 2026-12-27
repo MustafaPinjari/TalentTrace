@@ -253,11 +253,11 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Complete Redesign E2E", () =
     });
     await page.getByRole("button", { name: "Submit Evidence" }).click();
     await expect(page.getByText(uniqueTitle).first()).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole("button", { name: /Download \(m4_e2e_proof\.pdf\)/i })).toBeVisible();
 
     const card = page
       .locator('[data-testid="evidence-artifact-card"]', { hasText: uniqueTitle })
       .first();
+    await expect(card.getByRole("button", { name: /Download \(m4_e2e_proof\.pdf\)/i })).toBeVisible();
     await card.getByRole("button", { name: "Edit Draft" }).click();
     const updatedTitle = `${uniqueTitle} Draft`;
     await card.getByPlaceholder("Title").fill(updatedTitle);
@@ -310,15 +310,27 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Complete Redesign E2E", () =
     await page.getByRole("button", { name: "Notifications" }).click();
     await expect(page.getByText(/Notifications Feed/i)).toBeVisible();
 
-    // Student Profile renders 22 Core + +91 Expanded Achievement Badges with genuine transparent PNGs
-    await page.getByRole("button", { name: "My Profile & Consent" }).click();
+    await page.getByRole("button", { name: "Overview" }).click();
+    await expect(page.getByText(/Verified Achievement Badges/i)).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: /View Full Badge Collection/i }).click();
+
+    // Student Profile renders Earned Badges vs Badge Collection (22 Core + +91 Expanded = 113)
     await expect(page.getByText(/Achievement Badges Collection/i)).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: /^Earned Badges \(/i }).click();
+    await expect(page.getByText(/Verified Earned Badges Only/i)).toBeVisible();
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "student_badges_earned_1440.png"),
+    });
+    await page.getByRole("button", { name: /^Badge Collection \(/i }).click();
     await expect(page.getByText("A. Technical Badges")).toBeVisible();
     await expect(page.getByText("B. Achievement Badges")).toBeVisible();
     await expect(page.getByText("C. Milestone Badges")).toBeVisible();
     await expect(page.getByRole("img", { name: "Python Expert" })).toBeVisible();
     await page.getByRole("button", { name: /Browse \+91 Skill Library/i }).click();
     await expect(page.getByText(/Expanded Skill Badge Library/i)).toBeVisible();
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "student_badges_collection_1440.png"),
+    });
 
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page.getByRole("button", { name: /^Sign in$/i })).toBeVisible({ timeout: 10_000 });
@@ -336,5 +348,24 @@ test.describe("TalentTrace RBAC, Multi-Tenancy, and Complete Redesign E2E", () =
     await page.getByRole("button", { name: "Compliance & Plans" }).click();
     await expect(page.getByText(/Institutional Reports & Spreadsheet Exports/i)).toBeVisible();
     await expect(page.getByText(/Institutional Badge Governance & Revocations/i)).toBeVisible();
+    await expect(page.getByText(/Subscription Plan & Usage Quotas/i)).toBeVisible();
+    await expect(page.getByText(/Enterprise SSO Providers/i)).toBeVisible();
+    await expect(page.getByText(/SIS \/ ERP Academic Roster Reconciliation/i)).toBeVisible();
+  });
+
+  test("Phase 4C/4D public badge verification route and student MFA/session controls", async ({
+    page,
+  }) => {
+    // Public unauthenticated /verify/<code> page safely rejects unknown UUID without leaking errors
+    await page.goto("/verify/00000000-0000-0000-0000-000000000000");
+    await expect(page.getByText(/Credential Could Not Be Verified/i)).toBeVisible({ timeout: 10_000 });
+
+    // Student Security Settings shows live TOTP MFA setup & Active Session Inventory
+    await loginAs(page, "student@quasar.edu", /STUDENT WORKSPACE/i);
+    await page.getByRole("button", { name: "Security Settings" }).click();
+    await expect(page.getByText(/Multi-Factor Authentication \(TOTP\)/i)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Active Session Inventory/i)).toBeVisible();
+    await page.getByRole("button", { name: /Setup TOTP Authenticator/i }).click();
+    await expect(page.getByText(/Save One-Time Recovery Codes/i)).toBeVisible({ timeout: 10_000 });
   });
 });

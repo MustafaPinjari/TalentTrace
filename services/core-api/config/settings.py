@@ -61,11 +61,13 @@ INSTALLED_APPS = [
     "integrations",
     "notifications",
     "badges",
+    "billing",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "ops.middleware.CorrelationIdMiddleware",
+    "ops.middleware.SecurityHeadersMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -254,6 +256,29 @@ EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@talenttrace.local")
 
+# Object storage & malware scanner (Phase 4B)
+EVIDENCE_STORAGE_BACKEND = env("EVIDENCE_STORAGE_BACKEND", default="local")
+EVIDENCE_S3_BUCKET = env("EVIDENCE_S3_BUCKET", default="")
+EVIDENCE_S3_REGION = env("EVIDENCE_S3_REGION", default="us-east-1")
+EVIDENCE_S3_ENDPOINT_URL = env("EVIDENCE_S3_ENDPOINT_URL", default="")
+EVIDENCE_S3_ACCESS_KEY_ID = env("EVIDENCE_S3_ACCESS_KEY_ID", default="")
+EVIDENCE_S3_SECRET_ACCESS_KEY = env("EVIDENCE_S3_SECRET_ACCESS_KEY", default="")
+EVIDENCE_S3_KMS_KEY_ID = env("EVIDENCE_S3_KMS_KEY_ID", default="")
+EVIDENCE_S3_PREFIX = env("EVIDENCE_S3_PREFIX", default="talenttrace/evidence")
+EVIDENCE_GCS_BUCKET = env("EVIDENCE_GCS_BUCKET", default="")
+EVIDENCE_GCS_CREDENTIALS_FILE = env("EVIDENCE_GCS_CREDENTIALS_FILE", default="")
+CLAMAV_HOST = env("CLAMAV_HOST", default="")
+CLAMAV_PORT = env.int("CLAMAV_PORT", default=3310)
+
+# Enterprise identity, billing, push, and ERP boundaries (Phase 4C/4D)
+TOTP_ISSUER = env("TOTP_ISSUER", default="TalentTrace")
+WEBAUTHN_RP_ID = env("WEBAUTHN_RP_ID", default="localhost")
+WEBAUTHN_RP_NAME = env("WEBAUTHN_RP_NAME", default="TalentTrace")
+FCM_SERVER_KEY = env("FCM_SERVER_KEY", default="")
+APNS_AUTH_KEY_PATH = env("APNS_AUTH_KEY_PATH", default="")
+STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY", default="")
+STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",
@@ -270,6 +295,8 @@ REST_FRAMEWORK = {
         "anon": env("DRF_THROTTLE_ANON", default="120/min"),
         "user": env("DRF_THROTTLE_USER", default="600/min"),
         "login": env("DRF_THROTTLE_LOGIN", default="15/min"),
+        "mfa": env("DRF_THROTTLE_MFA", default="10/min"),
+        "verify": env("DRF_THROTTLE_VERIFY", default="90/min"),
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_RENDERER_CLASSES": [

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 import {
   Award,
@@ -25,7 +26,6 @@ import {
   Panel,
   StatCard,
   StatusBadge,
-  UnimplementedCapabilityNotice,
 } from "@/components/shared/DashboardWidgets";
 import {
   Badge,
@@ -38,6 +38,7 @@ import {
 import { EvidenceVaultWorkspace } from "@/features/evidence/EvidenceVaultWorkspace";
 import { StudentAssessmentHub } from "@/features/assessments/StudentAssessmentHub";
 import { AchievementBadgesGallery } from "@/features/badges/AchievementBadgesGallery";
+import { SecuritySettingsPanel } from "@/features/authentication/SecuritySettingsPanel";
 import {
   InterviewAndOfferPanel,
   NotificationsPanel,
@@ -101,6 +102,7 @@ export function StudentDashboard({
 
   const [subUrl, setSubUrl] = useState("");
   const [subNotes, setSubNotes] = useState("");
+  const [applyingDriveId, setApplyingDriveId] = useState<string | null>(null);
 
   const notify = useCallback((msg: string) => {
     setNotice(msg);
@@ -149,7 +151,7 @@ export function StudentDashboard({
         tenantService.listOffers(instId).catch(() => []),
         tenantService.listNotifications(instId).catch(() => []),
         tenantService.getGitHubStatus(instId).catch(() => null),
-        tenantService.getBadgeCollection(instId, { scope: badgeScope }).catch(() => null),
+        tenantService.getBadgeCollection(instId, { scope: "core" }).catch(() => null),
       ]);
       setOverview(dash);
       setProfile(meProf);
@@ -172,7 +174,20 @@ export function StudentDashboard({
     } finally {
       setLoading(false);
     }
-  }, [instId, badgeScope]);
+  }, [instId]);
+
+  const handleBadgeScopeChange = useCallback(
+    async (nextScope: "core" | "all") => {
+      setBadgeScope(nextScope);
+      try {
+        const res = await tenantService.getBadgeCollection(instId, { scope: nextScope });
+        setBadgeCollection(res);
+      } catch {
+        // Ignore transient toggle fetch error
+      }
+    },
+    [instId],
+  );
 
   useEffect(() => {
     let active = true;
@@ -336,26 +351,78 @@ export function StudentDashboard({
           </div>
 
           <ModuleStatusList items={overview?.module_statuses ?? []} />
+
+          <Panel
+            title="Verified Achievement Badges"
+            subtitle="Earned badges are awarded strictly after officer evidence verification and practical assessment grading."
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="yellow">
+                  {badgeCollection?.summary?.earned_count ?? badgeCollection?.earned?.length ?? 0} Earned
+                </Badge>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => setActiveTab("profile")}
+                >
+                  <Award className="h-4 w-4" />
+                  View Full Badge Collection
+                </Button>
+              </div>
+            }
+          >
+            {(badgeCollection?.earned?.length ?? 0) === 0 ? (
+              <EmptyState
+                title="No earned achievement badges yet"
+                description="Complete assessments and verify skills with a T&P officer to unlock verified badges."
+              />
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {(badgeCollection?.earned ?? []).slice(0, 4).map((aw) => (
+                  <div
+                    key={aw.id}
+                    className="flex items-center gap-3 rounded-2xl border border-[#151313] bg-[#f7f7f5] p-3"
+                  >
+                    <Image
+                      src={aw.image_path}
+                      alt={aw.badge_name}
+                      width={56}
+                      height={56}
+                      unoptimized
+                      className="h-14 w-14 shrink-0 object-contain"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-[#151313]">{aw.badge_name}</p>
+                      <p className="text-[11px] text-[#4a4746]">{aw.category}</p>
+                      <p className="text-[11px] text-[#146c43]">
+                        Verified · {new Date(aw.earned_at).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
         </div>
       ) : null}
 
       {activeTab === "profile" ? (
         <div className="space-y-6">
-          <StudentOnboardingAndProfilePanel
-            instId={instId}
-            profile={profile}
-            education={education}
-            onProfileUpdated={setProfile}
-            onRefresh={refresh}
-            onNotify={notify}
-            onFail={fail}
-          />
           <AchievementBadgesGallery
             instId={instId}
             role="student"
             collection={badgeCollection}
             scope={badgeScope}
-            onScopeChange={setBadgeScope}
+            onScopeChange={handleBadgeScopeChange}
+            onRefresh={refresh}
+            onNotify={notify}
+            onFail={fail}
+          />
+          <StudentOnboardingAndProfilePanel
+            instId={instId}
+            profile={profile}
+            education={education}
+            onProfileUpdated={setProfile}
             onRefresh={refresh}
             onNotify={notify}
             onFail={fail}
@@ -680,24 +747,69 @@ export function StudentDashboard({
                     <p className="mt-3 text-xs font-medium text-[#4a4746]">
                       Required Skills: {d.required_skills.join(", ")}
                     </p>
-                    {d.status === "open" ? (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        className="mt-4"
-                        onClick={async () => {
-                          try {
-                            await tenantService.applyToDrive(instId, d.id);
-                            await refresh();
-                            notify(`Applied to ${d.company_name}.`);
-                          } catch (err) {
-                            fail(err);
-                          }
-                        }}
-                      >
-                        Apply to Drive
-                      </Button>
-                    ) : null}
+                    {(() => {
+                      const existingApp = applications.find((a) => a.drive === d.id);
+                      if (existingApp) {
+                        return (
+                          <div className="mt-4 flex items-center gap-2">
+                            <StatusBadge
+                              tone={
+                                existingApp.human_decision === "approved"
+                                  ? "success"
+                                  : existingApp.human_decision === "rejected"
+                                    ? "danger"
+                                    : "lavender"
+                              }
+                            >
+                              Applied · {existingApp.human_decision}
+                            </StatusBadge>
+                          </div>
+                        );
+                      }
+                      const profileInactive = Boolean(profile && profile.status !== "active");
+                      const cgpaBelowMin = Boolean(
+                        profile && Number(profile.cgpa) < Number(d.min_cgpa),
+                      );
+                      const blockedReason = profileInactive
+                        ? `Profile status is '${profile?.status}' (active required).`
+                        : cgpaBelowMin
+                          ? `Requires minimum CGPA ${d.min_cgpa} (your CGPA: ${profile?.cgpa}).`
+                          : null;
+                      if (d.status !== "open") {
+                        return (
+                          <p className="mt-4 text-xs font-medium text-[#6e6a68]">
+                            Applications closed for this drive.
+                          </p>
+                        );
+                      }
+                      return (
+                        <div className="mt-4 space-y-1.5">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={Boolean(blockedReason) || applyingDriveId === d.id}
+                            title={blockedReason ?? undefined}
+                            onClick={async () => {
+                              setApplyingDriveId(d.id);
+                              try {
+                                await tenantService.applyToDrive(instId, d.id);
+                                await refresh();
+                                notify(`Applied to ${d.company_name}.`);
+                              } catch (err) {
+                                fail(err);
+                              } finally {
+                                setApplyingDriveId(null);
+                              }
+                            }}
+                          >
+                            {applyingDriveId === d.id ? "Applying..." : "Apply to Drive"}
+                          </Button>
+                          {blockedReason ? (
+                            <p className="text-xs font-medium text-[#a61d14]">{blockedReason}</p>
+                          ) : null}
+                        </div>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>
@@ -774,15 +886,7 @@ export function StudentDashboard({
       ) : null}
 
       {activeTab === "settings" ? (
-        <UnimplementedCapabilityNotice
-          title="Account Security Settings"
-          status="PLANNED"
-          description="Multi-factor authentication (TOTP/WebAuthn), active session revocation, and institutional SSO linking are planned hardening controls."
-          dependencies={[
-            "Session revocation inventory endpoint",
-            "MFA enrollment & OIDC/SAML identity provider adapters",
-          ]}
-        />
+        <SecuritySettingsPanel onNotify={notify} onFail={fail} />
       ) : null}
     </div>
   );

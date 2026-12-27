@@ -104,6 +104,7 @@ export function AchievementBadgesGallery({
 }) {
   const [selected, setSelected] = useState<SelectedBadgeModal>(null);
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"collection" | "earned">("collection");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [revokeReasonById, setRevokeReasonById] = useState<Record<string, string>>({});
   const [evaluating, setEvaluating] = useState(false);
@@ -183,6 +184,20 @@ export function AchievementBadgesGallery({
             <Badge tone="yellow">
               {totalCoreEarned} / {totalCoreAvailable} Core Earned
             </Badge>
+            <Button
+              size="sm"
+              variant={viewMode === "earned" ? "primary" : "secondary"}
+              onClick={() => setViewMode("earned")}
+            >
+              Earned Badges ({earned.length})
+            </Button>
+            <Button
+              size="sm"
+              variant={viewMode === "collection" ? "ink" : "secondary"}
+              onClick={() => setViewMode("collection")}
+            >
+              Badge Collection ({earned.length + locked.length})
+            </Button>
             {onScopeChange ? (
               <Button
                 size="sm"
@@ -281,119 +296,27 @@ export function AchievementBadgesGallery({
           </div>
         ) : null}
 
-        {/* Three Official Core 22 Groups */}
-        <div className="space-y-8">
-          {CORE_BADGE_GROUPS.map((grp) => {
-            const grpEarned = earnedCore.filter((e) => e.badge_group === grp.key);
-            const grpLocked = lockedCore.filter((l) => l.definition.badge_group === grp.key);
-
-            return (
-              <section key={grp.key} className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e2dfd7] pb-2">
-                  <div>
-                    <h3 className="text-base font-bold text-[#151313]">
-                      {grp.code}. {grp.title}
-                    </h3>
-                    <p className="text-xs text-[#4a4746]">{grp.subtitle}</p>
-                  </div>
-                  <Badge tone="neutral">
-                    {grpEarned.length} / {grpEarned.length + grpLocked.length} Unlocked
-                  </Badge>
-                </div>
-
-                {grpEarned.length + grpLocked.length === 0 ? (
-                  <EmptyState
-                    title={`No ${grp.title.toLowerCase()} in current scope`}
-                    description="Verify competencies and practical assessments to populate achievement records."
-                  />
-                ) : (
-                  <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                    {grpEarned.map((aw) => (
-                      <button
-                        key={aw.id}
-                        type="button"
-                        onClick={() => {
-                          setVerifyMessage(null);
-                          setSelected({ kind: "earned", award: aw });
-                        }}
-                        className="group flex flex-col items-center gap-2 rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4 text-center transition hover:border-[#151313] hover:bg-white"
-                      >
-                        <BadgeArtwork src={aw.image_path} alt={aw.badge_name} size="standard" />
-                        <p className="text-sm font-bold text-[#151313]">{aw.badge_name}</p>
-                        <div className="flex flex-wrap items-center justify-center gap-1.5">
-                          <Badge tone="success">Earned</Badge>
-                          <Badge tone={RARITY_TONES[aw.rarity]}>{aw.rarity}</Badge>
-                        </div>
-                        <p className="text-[11px] text-[#6e6a68]">
-                          {new Date(aw.earned_at).toLocaleDateString()}
-                        </p>
-                      </button>
-                    ))}
-
-                    {grpLocked.map((item) => (
-                      <button
-                        key={item.definition.id}
-                        type="button"
-                        onClick={() => {
-                          setVerifyMessage(null);
-                          setSelected({ kind: "locked", item });
-                        }}
-                        className="group flex flex-col items-center gap-2 rounded-2xl border border-dashed border-[#d6d3cb] bg-[#f7f7f5]/60 p-4 text-center transition hover:border-[#151313]"
-                      >
-                        <BadgeArtwork
-                          src={item.definition.image_path}
-                          alt={item.definition.name}
-                          size="standard"
-                          locked
-                        />
-                        <p className="text-sm font-semibold text-[#4a4746]">
-                          {item.definition.name}
-                        </p>
-                        <div className="w-full space-y-1">
-                          <StatProgressBar value={item.progress_percent} tone="lavender" />
-                          <p className="text-[11px] text-[#6e6a68]">
-                            Locked · {item.progress_percent}%
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
-
-        {/* Expanded 91-Skill Library View when toggled */}
-        {scope === "all" && (earnedExpanded.length > 0 || lockedExpanded.length > 0) ? (
-          <section className="mt-10 space-y-4 border-t-2 border-[#151313] pt-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+        {viewMode === "earned" ? (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between border-b border-[#e2dfd7] pb-2">
               <div>
-                <h3 className="text-lg font-bold text-[#151313]">
-                  Expanded Skill Badge Library (91 Verified Tracks)
+                <h3 className="text-base font-bold text-[#151313]">
+                  Verified Earned Badges Only
                 </h3>
                 <p className="text-xs text-[#4a4746]">
-                  Full multi-domain skill badge catalog synchronized with TalentTrace competency verification.
+                  Displaying only badges officially awarded from verified competencies, evidence, and assessments.
                 </p>
               </div>
-              <Select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="w-auto min-w-[200px]"
-              >
-                <option value="all">All Categories ({earnedExpanded.length + lockedExpanded.length})</option>
-                {expandedCategories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </Select>
+              <Badge tone="success">{earned.length} Earned</Badge>
             </div>
-
-            <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-              {earnedExpanded
-                .filter((e) => categoryFilter === "all" || e.category === categoryFilter)
-                .map((aw) => (
+            {earned.length === 0 ? (
+              <EmptyState
+                title="No earned badges yet"
+                description="Pass verified assessments and complete T&P officer evidence reviews to unlock badges."
+              />
+            ) : (
+              <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                {earned.map((aw) => (
                   <button
                     key={aw.id}
                     type="button"
@@ -401,43 +324,189 @@ export function AchievementBadgesGallery({
                       setVerifyMessage(null);
                       setSelected({ kind: "earned", award: aw });
                     }}
-                    className="group flex flex-col items-center gap-1.5 rounded-xl border border-[#151313] bg-white p-3 text-center transition hover:bg-[#fef5d4]/50"
+                    className="group flex flex-col items-center gap-2 rounded-2xl border border-[#151313] bg-white p-4 text-center shadow-[0_3px_0_#151313] transition hover:-translate-y-0.5"
                   >
-                    <BadgeArtwork src={aw.image_path} alt={aw.badge_name} size="compact" />
-                    <span className="text-xs font-bold text-[#151313]">{aw.badge_name}</span>
-                    <Badge tone="success">Earned</Badge>
+                    <BadgeArtwork src={aw.image_path} alt={aw.badge_name} size="standard" />
+                    <p className="text-sm font-bold text-[#151313]">{aw.badge_name}</p>
+                    <p className="text-[11px] font-medium text-[#4a4746]">{aw.category}</p>
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      <Badge tone="success">Verified</Badge>
+                      <Badge tone={RARITY_TONES[aw.rarity]}>{aw.rarity}</Badge>
+                    </div>
+                    <p className="text-[11px] text-[#6e6a68]">
+                      Awarded {new Date(aw.earned_at).toLocaleDateString()}
+                    </p>
                   </button>
                 ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Three Official Core 22 Groups */}
+            <div className="space-y-8">
+              {CORE_BADGE_GROUPS.map((grp) => {
+                const grpEarned = earnedCore.filter((e) => e.badge_group === grp.key);
+                const grpLocked = lockedCore.filter((l) => l.definition.badge_group === grp.key);
 
-              {lockedExpanded
-                .filter((l) => categoryFilter === "all" || l.definition.category === categoryFilter)
-                .map((item) => (
-                  <button
-                    key={item.definition.id}
-                    type="button"
-                    onClick={() => {
-                      setVerifyMessage(null);
-                      setSelected({ kind: "locked", item });
-                    }}
-                    className="group flex flex-col items-center gap-1.5 rounded-xl border border-dashed border-[#d6d3cb] bg-[#f7f7f5]/60 p-3 text-center transition hover:border-[#151313]"
-                  >
-                    <BadgeArtwork
-                      src={item.definition.image_path}
-                      alt={item.definition.name}
-                      size="compact"
-                      locked
-                    />
-                    <span className="text-xs font-semibold text-[#4a4746]">
-                      {item.definition.name}
-                    </span>
-                    <span className="text-[10px] text-[#6e6a68]">
-                      {item.definition.category} · {item.progress_percent}%
-                    </span>
-                  </button>
-                ))}
+                return (
+                  <section key={grp.key} className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e2dfd7] pb-2">
+                      <div>
+                        <h3 className="text-base font-bold text-[#151313]">
+                          {grp.code}. {grp.title}
+                        </h3>
+                        <p className="text-xs text-[#4a4746]">{grp.subtitle}</p>
+                      </div>
+                      <Badge tone="neutral">
+                        {grpEarned.length} / {grpEarned.length + grpLocked.length} Unlocked
+                      </Badge>
+                    </div>
+
+                    {grpEarned.length + grpLocked.length === 0 ? (
+                      <EmptyState
+                        title={`No ${grp.title.toLowerCase()} in current scope`}
+                        description="Verify competencies and practical assessments to populate achievement records."
+                      />
+                    ) : (
+                      <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                        {grpEarned.map((aw) => (
+                          <button
+                            key={aw.id}
+                            type="button"
+                            onClick={() => {
+                              setVerifyMessage(null);
+                              setSelected({ kind: "earned", award: aw });
+                            }}
+                            className="group flex flex-col items-center gap-2 rounded-2xl border border-[#e2dfd7] bg-[#f7f7f5] p-4 text-center transition hover:border-[#151313] hover:bg-white"
+                          >
+                            <BadgeArtwork src={aw.image_path} alt={aw.badge_name} size="standard" />
+                            <p className="text-sm font-bold text-[#151313]">{aw.badge_name}</p>
+                            <div className="flex flex-wrap items-center justify-center gap-1.5">
+                              <Badge tone="success">Earned</Badge>
+                              <Badge tone={RARITY_TONES[aw.rarity]}>{aw.rarity}</Badge>
+                            </div>
+                            <p className="text-[11px] text-[#6e6a68]">
+                              {new Date(aw.earned_at).toLocaleDateString()}
+                            </p>
+                          </button>
+                        ))}
+
+                        {grpLocked.map((item) => (
+                          <button
+                            key={item.definition.id}
+                            type="button"
+                            onClick={() => {
+                              setVerifyMessage(null);
+                              setSelected({ kind: "locked", item });
+                            }}
+                            className="group flex flex-col items-center gap-2 rounded-2xl border border-dashed border-[#d6d3cb] bg-[#f7f7f5]/60 p-4 text-center transition hover:border-[#151313]"
+                          >
+                            <BadgeArtwork
+                              src={item.definition.image_path}
+                              alt={item.definition.name}
+                              size="standard"
+                              locked
+                            />
+                            <p className="text-sm font-semibold text-[#4a4746]">
+                              {item.definition.name}
+                            </p>
+                            <div className="w-full space-y-1">
+                              <StatProgressBar
+                                value={item.progress_percent}
+                                tone={item.eligible ? "yellow" : "lavender"}
+                              />
+                              <p className="text-[11px] text-[#6e6a68]">
+                                {item.eligible
+                                  ? "Eligible · Ready for review"
+                                  : `Locked · ${item.progress_percent}%`}
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
             </div>
-          </section>
-        ) : null}
+
+            {/* Expanded 91-Skill Library View when toggled */}
+            {scope === "all" && (earnedExpanded.length > 0 || lockedExpanded.length > 0) ? (
+              <section className="mt-10 space-y-4 border-t-2 border-[#151313] pt-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-lg font-bold text-[#151313]">
+                      Expanded Skill Badge Library (91 Verified Tracks)
+                    </h3>
+                    <p className="text-xs text-[#4a4746]">
+                      Full multi-domain skill badge catalog synchronized with TalentTrace competency verification.
+                    </p>
+                  </div>
+                  <Select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="w-auto min-w-[200px]"
+                  >
+                    <option value="all">All Categories ({earnedExpanded.length + lockedExpanded.length})</option>
+                    {expandedCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                  {earnedExpanded
+                    .filter((e) => categoryFilter === "all" || e.category === categoryFilter)
+                    .map((aw) => (
+                      <button
+                        key={aw.id}
+                        type="button"
+                        onClick={() => {
+                          setVerifyMessage(null);
+                          setSelected({ kind: "earned", award: aw });
+                        }}
+                        className="group flex flex-col items-center gap-1.5 rounded-xl border border-[#151313] bg-white p-3 text-center transition hover:bg-[#fef5d4]/50"
+                      >
+                        <BadgeArtwork src={aw.image_path} alt={aw.badge_name} size="compact" />
+                        <span className="text-xs font-bold text-[#151313]">{aw.badge_name}</span>
+                        <Badge tone="success">Earned</Badge>
+                      </button>
+                    ))}
+
+                  {lockedExpanded
+                    .filter((l) => categoryFilter === "all" || l.definition.category === categoryFilter)
+                    .map((item) => (
+                      <button
+                        key={item.definition.id}
+                        type="button"
+                        onClick={() => {
+                          setVerifyMessage(null);
+                          setSelected({ kind: "locked", item });
+                        }}
+                        className="group flex flex-col items-center gap-1.5 rounded-xl border border-dashed border-[#d6d3cb] bg-[#f7f7f5]/60 p-3 text-center transition hover:border-[#151313]"
+                      >
+                        <BadgeArtwork
+                          src={item.definition.image_path}
+                          alt={item.definition.name}
+                          size="compact"
+                          locked
+                        />
+                        <span className="text-xs font-semibold text-[#4a4746]">
+                          {item.definition.name}
+                        </span>
+                        <span className="text-[10px] text-[#6e6a68]">
+                          {item.eligible ? "Eligible" : `${item.definition.category} · ${item.progress_percent}%`}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              </section>
+            ) : null}
+          </>
+        )}
       </Panel>
 
       {/* University Admin Governance & Revocation Controls */}

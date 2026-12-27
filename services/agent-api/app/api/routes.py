@@ -1,18 +1,36 @@
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from app.graphs.orchestrator import AGENT_NODE_NAMES, orchestrator_graph
 from app.schemas.health import GraphMetadataResponse, HealthResponse
 from app.services.assessment_ai import (
     evaluate_code_defense_payload,
+    generate_assessment_feedback_payload,
     generate_code_defense_payload,
+    generate_question_variation_payload,
     generate_skill_questions_payload,
 )
 from app.services.llm_provider import llm_provider
 
 router = APIRouter()
+
+
+class QuestionVariationRequest(BaseModel):
+    tenant_id: str
+    skill_name: str
+    base_title: str
+    base_prompt: str
+    difficulty: str = "intermediate"
+
+
+class AssessmentFeedbackRequest(BaseModel):
+    tenant_id: str
+    target_skill: str
+    deterministic_score: int = Field(default=0, ge=0, le=100)
+    submitted_notes: str = ""
+    plagiarism_score: int = Field(default=0, ge=0, le=100)
 
 
 class GenerateQuestionsRequest(BaseModel):
@@ -249,4 +267,26 @@ def evaluate_code_defense(payload: CodeDefenseEvaluateRequest) -> dict[str, Any]
         questions=payload.questions,
         answers=payload.answers,
         submitted_code=payload.submitted_code,
+    )
+
+
+@router.post("/api/v1/orchestration/question-variation", tags=["Assessments AI"])
+def question_variation(payload: QuestionVariationRequest, request: Request) -> dict[str, Any]:
+    return generate_question_variation_payload(
+        skill_name=payload.skill_name,
+        base_title=payload.base_title,
+        base_prompt=payload.base_prompt,
+        difficulty=payload.difficulty,
+        correlation_id=getattr(request.state, "correlation_id", ""),
+    )
+
+
+@router.post("/api/v1/orchestration/assessment-feedback", tags=["Assessments AI"])
+def assessment_feedback(payload: AssessmentFeedbackRequest, request: Request) -> dict[str, Any]:
+    return generate_assessment_feedback_payload(
+        target_skill=payload.target_skill,
+        deterministic_score=payload.deterministic_score,
+        submitted_notes=payload.submitted_notes,
+        plagiarism_score=payload.plagiarism_score,
+        correlation_id=getattr(request.state, "correlation_id", ""),
     )

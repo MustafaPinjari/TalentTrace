@@ -323,3 +323,61 @@ class TenantScopedModel(models.Model):
 
     class Meta:
         abstract = True
+
+
+class SSOIdentityProvider(TenantScopedModel):
+    """Tenant-scoped OIDC or SAML 2.0 Identity Provider configuration."""
+
+    class Protocol(models.TextChoices):
+        OIDC = "oidc", "OpenID Connect (OIDC)"
+        SAML2 = "saml2", "SAML 2.0"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    protocol = models.CharField(max_length=16, choices=Protocol.choices, default=Protocol.OIDC)
+    provider_name = models.CharField(max_length=120)
+    issuer_url = models.URLField(blank=True)
+    client_id = models.CharField(max_length=200, blank=True)
+    client_secret_encrypted = models.TextField(blank=True)
+    authorization_endpoint = models.URLField(blank=True)
+    token_endpoint = models.URLField(blank=True)
+    jwks_uri = models.URLField(blank=True)
+    saml_entity_id = models.CharField(max_length=255, blank=True)
+    saml_sso_url = models.URLField(blank=True)
+    saml_x509_cert_pem = models.TextField(blank=True)
+    allowed_email_domains = models.JSONField(default=list, blank=True)
+    jit_provisioning_enabled = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "tenants_sso_provider"
+        ordering = ["provider_name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["institution", "id"],
+                name="uniq_sso_provider_inst_id",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.provider_name} [{self.protocol}]"
+
+
+class SSOStateNonce(TenantScopedModel):
+    """Single-use state nonce ledger enforcing SSO CSRF and replay protection."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    provider = models.ForeignKey(
+        SSOIdentityProvider,
+        on_delete=models.CASCADE,
+        related_name="state_nonces",
+    )
+    nonce_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "tenants_sso_nonce"
+

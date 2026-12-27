@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from audit.models import AuditEvent
+from billing.service import check_quota, record_usage
 from competencies.models import CompetencyHistory, CompetencyTaxonomy, SkillCompetency
 from config.agent_client import call_agent_endpoint
 from notifications.models import Notification
@@ -383,51 +384,66 @@ class AssessmentStartView(TenantScopedViewMixin, APIView):
         student = get_object_or_404(
             StudentProfile, institution_id=membership.institution_id, user=request.user
         )
-        assignment = get_object_or_404(
-            AssessmentAssignment.objects.select_related("assessment"),
-            id=assignment_id,
-            institution_id=membership.institution_id,
-            student=student,
-        )
-        if assignment.due_at and timezone.now() > assignment.due_at:
-            assignment.status = AssessmentAssignment.Status.EXPIRED
-            assignment.save(update_fields=["status", "updated_at"])
-            return Response(
-                {"detail": "This assessment assignment window has expired; request reassessment from your T&P Officer."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if assignment.attempts_used >= assignment.max_attempts:
-            return Response(
-                {"detail": f"Maximum attempt limit ({assignment.max_attempts}) reached for this assignment."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        existing_open = AssessmentAttempt.objects.filter(
-            institution_id=membership.institution_id,
-            assignment=assignment,
-            status=AssessmentAttempt.Status.ASSIGNED,
-        ).first()
-        if existing_open:
-            return Response(
-                self.serializer_class(existing_open, context={"viewer_role": membership.role}).data
-            )
-
-        assessment = assignment.assessment
-        if assessment is None:
-            return Response(
-                {"detail": "Assignment has no linked assessment configuration."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        student_qs, hidden_qs, total_time = generate_randomized_attempt_questions(
-            institution=membership.institution,
-            target_skill=assignment.target_skill,
-            difficulty=assignment.difficulty,
-            assessment=assessment,
-            count=assignment.question_count,
-        )
         now = timezone.now()
         with transaction.atomic():
+            assignment = get_object_or_404(
+                AssessmentAssignment.objects.select_for_update(of=("self",)).select_related("assessment"),
+                id=assignment_id,
+                institution_id=membership.institution_id,
+                student=student,
+            )
+            if assignment.due_at and now > assignment.due_at:
+                assignment.status = AssessmentAssignment.Status.EXPIRED
+                assignment.save(update_fields=["status", "updated_at"])
+                return Response(
+                    {"detail": "This assessment assignment window has expired; request reassessment from your T&P Officer."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            existing_open = AssessmentAttempt.objects.select_for_update(of=("self",)).filter(
+                institution_id=membership.institution_id,
+                assignment=assignment,
+                status=AssessmentAttempt.Status.ASSIGNED,
+            ).first()
+            if existing_open:
+                if existing_open.expires_at and now > existing_open.expires_at:
+                    existing_open.status = AssessmentAttempt.Status.NEEDS_WORK
+                    existing_open.evaluator_notes = "Attempt timer expired before submission."
+                    existing_open.save(update_fields=["status", "evaluator_notes", "updated_at"])
+                else:
+                    return Response(
+                        self.serializer_class(existing_open, context={"viewer_role": membership.role}).data
+                    )
+
+            if assignment.attempts_used >= assignment.max_attempts:
+                assignment.status = AssessmentAssignment.Status.EXPIRED
+                assignment.save(update_fields=["status", "updated_at"])
+                return Response(
+                    {"detail": f"Maximum attempt limit ({assignment.max_attempts}) reached for this assignment."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            quota_ok, quota_meta = check_quota(membership.institution, "assessments", increment=1)
+            if not quota_ok:
+                return Response(
+                    {"detail": quota_meta["reason"], "quota": quota_meta},
+                    status=402,
+                )
+
+            assessment = assignment.assessment
+            if assessment is None:
+                return Response(
+                    {"detail": "Assignment has no linked assessment configuration."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            student_qs, hidden_qs, total_time = generate_randomized_attempt_questions(
+                institution=membership.institution,
+                target_skill=assignment.target_skill,
+                difficulty=assignment.difficulty,
+                assessment=assessment,
+                count=assignment.question_count,
+            )
             attempt_num = assignment.attempts_used + 1
             assignment.attempts_used = attempt_num
             assignment.status = AssessmentAssignment.Status.IN_PROGRESS
@@ -450,6 +466,7 @@ class AssessmentStartView(TenantScopedViewMixin, APIView):
                 execution_mode="randomized_hybrid",
                 status=AssessmentAttempt.Status.ASSIGNED,
             )
+            record_usage(membership.institution, "assessments", delta=1, reference_id=str(attempt.id))
             AuditEvent.record(
                 institution=membership.institution,
                 actor=request.user,
@@ -723,31 +740,41 @@ class AssessmentAttemptSubmitView(TenantScopedViewMixin, APIView):
         student = get_object_or_404(
             StudentProfile, institution_id=membership.institution_id, user=request.user
         )
-        attempt = get_object_or_404(
-            AssessmentAttempt.objects.select_related("assessment", "assignment"),
-            id=attempt_id,
-            institution_id=membership.institution_id,
-            student=student,
-        )
-        if attempt.status != AssessmentAttempt.Status.ASSIGNED:
-            return Response(
-                {"detail": "This assessment attempt has already been submitted."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         serializer = AssessmentSubmitSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        attempt = _finalize_submission_pipeline(
-            attempt=attempt,
-            membership=membership,
-            request_user=request.user,
-            submitted_code=data.get("submitted_code", ""),
-            submission_url=data.get("submission_url", ""),
-            submission_notes=data.get("submission_notes", ""),
-            submitted_answers=data.get("submitted_answers", {}),
-            telemetry=data.get("integrity_telemetry", {}),
-        )
+        with transaction.atomic():
+            attempt = get_object_or_404(
+                AssessmentAttempt.objects.select_for_update(of=("self",)).select_related("assessment", "assignment"),
+                id=attempt_id,
+                institution_id=membership.institution_id,
+                student=student,
+            )
+            if attempt.status != AssessmentAttempt.Status.ASSIGNED:
+                return Response(
+                    {"detail": "This assessment attempt has already been submitted."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if attempt.expires_at and timezone.now() > attempt.expires_at:
+                attempt.status = AssessmentAttempt.Status.NEEDS_WORK
+                attempt.evaluator_notes = "Timed out after attempt expiry window."
+                attempt.save(update_fields=["status", "evaluator_notes", "updated_at"])
+                return Response(
+                    {"detail": "Assessment timer expired before submission; start a remaining attempt or request reassessment."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            attempt = _finalize_submission_pipeline(
+                attempt=attempt,
+                membership=membership,
+                request_user=request.user,
+                submitted_code=data.get("submitted_code", ""),
+                submission_url=data.get("submission_url", ""),
+                submission_notes=data.get("submission_notes", ""),
+                submitted_answers=data.get("submitted_answers", {}),
+                telemetry=data.get("integrity_telemetry", {}),
+            )
         return Response(
             self.serializer_class(attempt, context={"viewer_role": membership.role}).data
         )
@@ -988,76 +1015,91 @@ class AssessmentAttemptReviewView(TenantScopedViewMixin, APIView):
     )
     def post(self, request, institution_id, attempt_id):
         membership = self.get_verified_membership()
-        attempt = get_object_or_404(
-            AssessmentAttempt.objects.select_related("assessment", "student", "student__user"),
-            id=attempt_id,
-        )
-        self.check_object_permissions(request, attempt)
-
         serializer = AssessmentReviewSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        attempt.status = data["status"]
-        attempt.score = data["score"]
-        attempt.evaluator_notes = data["evaluator_notes"]
-        attempt.reviewed_by = request.user
-        attempt.save()
-
-        comp, _ = SkillCompetency.objects.get_or_create(
-            institution=membership.institution,
-            student=attempt.student,
-            skill_name=attempt.assessment.target_skill,
-            defaults={
-                "user": attempt.user,
-                "claimed_level": SkillCompetency.Proficiency.INTERMEDIATE,
-            },
-        )
-        comp.last_assessment_attempt = attempt
-        if attempt.status == AssessmentAttempt.Status.PASSED:
-            comp.verified_by = request.user
-            comp.verified_at = timezone.now()
-            comp.verified_level = comp.verified_level or comp.claimed_level
-            comp.appeal_status = SkillCompetency.AppealStatus.RESOLVED
-            comp.rejection_reason = ""
-            comp.save()
-            if comp.verification_state != SkillCompetency.VerificationState.VERIFIED:
-                comp.transition_to(
-                    SkillCompetency.VerificationState.VERIFIED,
-                    actor=request.user,
-                    actor_type="user",
-                    confidence_score=max(comp.confidence_score, attempt.score),
-                    rationale=f"T&P Officer verified '{attempt.assessment.title}' ({attempt.score}/100).",
-                )
-        else:
-            target_state = (
-                SkillCompetency.VerificationState.REASSESSMENT_REQUIRED
-                if data.get("require_reassessment")
-                else SkillCompetency.VerificationState.FAILED
+        with transaction.atomic():
+            attempt = get_object_or_404(
+                AssessmentAttempt.objects.select_for_update(of=("self",)).select_related(
+                    "assessment", "student", "student__user"
+                ),
+                id=attempt_id,
             )
-            if data.get("require_reassessment"):
-                comp.reassessment_count += 1
-            comp.rejection_reason = data["evaluator_notes"]
-            comp.save()
-            if target_state in comp.ALLOWED_TRANSITIONS.get(comp.verification_state, frozenset()):
-                comp.transition_to(
-                    target_state,
-                    actor=request.user,
-                    actor_type="user",
-                    confidence_score=attempt.score,
-                    rationale=data["evaluator_notes"] or f"Attempt marked {attempt.status} ({attempt.score}/100).",
+            self.check_object_permissions(request, attempt)
+            if attempt.status == AssessmentAttempt.Status.ASSIGNED:
+                return Response(
+                    {"detail": "Cannot review an unsubmitted assessment attempt."},
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
-            if data.get("require_reassessment"):
-                assign_challenge_for_skill(
-                    institution=membership.institution,
-                    student=attempt.student,
-                    user=attempt.user,
-                    competency=comp,
-                    target_skill=attempt.assessment.target_skill,
-                    trigger_reason=AssessmentAssignment.TriggerReason.REASSESSMENT,
-                    difficulty=attempt.assessment.difficulty,
-                    created_by=request.user,
+
+            attempt.status = data["status"]
+            attempt.score = data["score"]
+            attempt.evaluator_notes = data["evaluator_notes"]
+            attempt.reviewed_by = request.user
+            attempt.save()
+
+            comp, _ = SkillCompetency.objects.select_for_update().get_or_create(
+                institution=membership.institution,
+                student=attempt.student,
+                skill_name=attempt.assessment.target_skill,
+                defaults={
+                    "user": attempt.user,
+                    "claimed_level": SkillCompetency.Proficiency.INTERMEDIATE,
+                },
+            )
+            comp.last_assessment_attempt = attempt
+            if attempt.status == AssessmentAttempt.Status.PASSED:
+                target_state = SkillCompetency.VerificationState.VERIFIED
+                allowed = comp.ALLOWED_TRANSITIONS.get(comp.verification_state, frozenset())
+                if (
+                    comp.verification_state != target_state
+                    and target_state in allowed
+                ):
+                    comp.verified_by = request.user
+                    comp.verified_at = timezone.now()
+                    comp.verified_level = comp.verified_level or comp.claimed_level
+                    comp.appeal_status = SkillCompetency.AppealStatus.RESOLVED
+                    comp.rejection_reason = ""
+                    comp.save()
+                    comp.transition_to(
+                        target_state,
+                        actor=request.user,
+                        actor_type="user",
+                        confidence_score=max(comp.confidence_score, attempt.score),
+                        rationale=f"T&P Officer verified '{attempt.assessment.title}' ({attempt.score}/100).",
+                    )
+                else:
+                    comp.save(update_fields=["last_assessment_attempt", "updated_at"])
+            else:
+                target_state = (
+                    SkillCompetency.VerificationState.REASSESSMENT_REQUIRED
+                    if data.get("require_reassessment")
+                    else SkillCompetency.VerificationState.FAILED
                 )
+                if data.get("require_reassessment"):
+                    comp.reassessment_count += 1
+                comp.rejection_reason = data["evaluator_notes"]
+                comp.save()
+                if target_state in comp.ALLOWED_TRANSITIONS.get(comp.verification_state, frozenset()):
+                    comp.transition_to(
+                        target_state,
+                        actor=request.user,
+                        actor_type="user",
+                        confidence_score=attempt.score,
+                        rationale=data["evaluator_notes"] or f"Attempt marked {attempt.status} ({attempt.score}/100).",
+                    )
+                if data.get("require_reassessment"):
+                    assign_challenge_for_skill(
+                        institution=membership.institution,
+                        student=attempt.student,
+                        user=attempt.user,
+                        competency=comp,
+                        target_skill=attempt.assessment.target_skill,
+                        trigger_reason=AssessmentAssignment.TriggerReason.REASSESSMENT,
+                        difficulty=attempt.assessment.difficulty,
+                        created_by=request.user,
+                    )
 
         if attempt.status == AssessmentAttempt.Status.PASSED:
             from badges.engine import evaluate_badges_for_student

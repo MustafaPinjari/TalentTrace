@@ -616,12 +616,14 @@ class Command(BaseCommand):
             },
         )
 
-        # Open Assessment Assignment for Student Demo
+        # Ensure at least one active demo challenge is available for interactive assessment testing
         if not AssessmentAssignment.objects.filter(
             institution=institution,
             student=aarav,
-            target_skill="Django",
-            trigger_reason=AssessmentAssignment.TriggerReason.SKILL_CLAIM,
+            status__in=[
+                AssessmentAssignment.Status.PENDING,
+                AssessmentAssignment.Status.IN_PROGRESS,
+            ],
         ).exists():
             AssessmentAssignment.objects.create(
                 institution=institution,

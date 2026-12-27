@@ -15,6 +15,8 @@ from rest_framework.views import APIView
 
 
 from assessments.views import AssessmentRunnerCallbackView
+from badges.views import GlobalBadgeVerificationPublicView
+from billing.views import StripeWebhookView
 from ops.views import ReadinessCheckView
 
 
@@ -35,6 +37,16 @@ urlpatterns = [
     *( [path("admin/", admin.site.urls)] if getattr(settings, "DJANGO_ENABLE_ADMIN", False) else [] ),
     path("api/v1/health/", HealthCheckView.as_view(), name="health-check"),
     path("api/v1/health/ready/", ReadinessCheckView.as_view(), name="readiness-check"),
+    path(
+        "api/v1/badges/verify/<uuid:verification_code>/",
+        GlobalBadgeVerificationPublicView.as_view(),
+        name="badge-verify-global",
+    ),
+    path(
+        "api/v1/billing/webhooks/stripe/",
+        StripeWebhookView.as_view(),
+        name="billing-stripe-webhook",
+    ),
     path("api/v1/assessments/runner-callback/", AssessmentRunnerCallbackView.as_view(), name="runner-callback"),
     path("api/v1/accounts/", include("accounts.urls")),
     path("api/v1/tenants/", include("tenants.urls")),
@@ -48,6 +60,7 @@ urlpatterns = [
     path("api/v1/tenants/", include("integrations.urls")),
     path("api/v1/tenants/", include("notifications.urls")),
     path("api/v1/tenants/", include("badges.urls")),
+    path("api/v1/tenants/", include("billing.urls")),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path(
         "api/docs/",

@@ -206,8 +206,20 @@ class PlacementWorkflowAndGovernanceTests(TestCase):
         self.assertEqual(tpo_rel.status_code, status.HTTP_200_OK)
         self.assertEqual(tpo_rel.data["status"], "released")
 
-        # Student accepts offer -> standing becomes placed
+        # Student lists own interviews and offers (regression guard for owner_field="student__user")
         self.client.force_authenticate(user=self.student_user)
+        stu_int = self.client.get(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/interviews/"
+        )
+        self.assertEqual(stu_int.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(len(stu_int.data), 1)
+        stu_off = self.client.get(
+            f"/api/v1/tenants/institutions/{self.inst.id}/placements/offers/"
+        )
+        self.assertEqual(stu_off.status_code, status.HTTP_200_OK)
+        self.assertEqual(stu_off.data[0]["id"], offer_id)
+
+        # Student accepts offer -> standing becomes placed
         stu_acc = self.client.post(
             f"/api/v1/tenants/institutions/{self.inst.id}/placements/offers/{offer_id}/action/",
             {"action": "accept", "notes": "Excited to join!"},

@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from audit.models import AuditEvent
+from billing.service import check_quota
 from evidence.models import EvidenceArtifact
 from evidence.validators import sanitize_uploaded_filename
 from tenants.models import InstitutionMembership, MembershipRole, MembershipStatus
@@ -311,6 +312,10 @@ class StudentProfileListView(TenantScopedViewMixin, APIView):
         dept_ref = _resolve_department(membership.institution, data.get("department_ref"))
         dept_label = dept_ref.name if dept_ref else data["department"].strip()
 
+        quota_ok, quota_meta = check_quota(membership.institution, "students", increment=1)
+        if not quota_ok:
+            return Response({"detail": quota_meta["reason"], "quota": quota_meta}, status=402)
+
         with transaction.atomic():
             if data.get("user_id"):
                 target_user = get_object_or_404(User, id=data["user_id"])
@@ -412,6 +417,10 @@ class StudentSelfOnboardView(TenantScopedViewMixin, APIView):
                 {"detail": "Student profile is already initialized for this institution."},
                 status=status.HTTP_409_CONFLICT,
             )
+
+        quota_ok, quota_meta = check_quota(membership.institution, "students", increment=1)
+        if not quota_ok:
+            return Response({"detail": quota_meta["reason"], "quota": quota_meta}, status=402)
 
         serializer = StudentOnboardSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

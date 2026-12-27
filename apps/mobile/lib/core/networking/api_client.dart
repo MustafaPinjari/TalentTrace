@@ -466,6 +466,121 @@ class MobileApiRepository {
     );
     return MobileBadgeCollection.fromJson(res.data ?? const {});
   }
+
+  Future<List<Map<String, dynamic>>> fetchStudents(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/students/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const []).whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<List<Map<String, dynamic>>> fetchEvidenceList(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/evidence/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const []).whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<void> verifyEvidence(
+    String institutionId,
+    String evidenceId, {
+    required String verificationStatus,
+    String notes = '',
+  }) async {
+    await ensureCsrf();
+    await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/evidence/$evidenceId/verify/',
+      data: {'verification_status': verificationStatus, 'notes': notes},
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+  }
+
+  Future<void> verifyCompetency(
+    String institutionId,
+    String competencyId, {
+    required String verificationState,
+    String verifiedLevel = 'intermediate',
+    String notes = '',
+  }) async {
+    await ensureCsrf();
+    await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/competencies/$competencyId/verify/',
+      data: {
+        'verification_state': verificationState,
+        'verified_level': verifiedLevel,
+        'notes': notes,
+      },
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+  }
+
+  Future<void> decideApplication(
+    String institutionId,
+    String applicationId, {
+    required String humanDecision,
+    String notes = '',
+  }) async {
+    await ensureCsrf();
+    await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/placements/applications/$applicationId/decide/',
+      data: {'human_decision': humanDecision, 'notes': notes},
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> fetchMemberships(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/memberships/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const []).whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<List<Map<String, dynamic>>> fetchAuditLogs(String institutionId) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/tenants/institutions/$institutionId/audit/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return (res.data ?? const []).whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<Map<String, dynamic>> fetchBillingOverview(String institutionId) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/billing/',
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return res.data ?? const {};
+  }
+
+  Future<Map<String, dynamic>> pollTenantEvents(String institutionId) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/events/stream/',
+      queryParameters: const {'mode': 'poll'},
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return res.data ?? const {};
+  }
+
+  Future<Map<String, dynamic>> registerPushToken(
+    String institutionId, {
+    required String platform,
+    required String deviceToken,
+    String deviceLabel = 'TalentTrace Mobile',
+  }) async {
+    await ensureCsrf();
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/tenants/institutions/$institutionId/notifications/devices/',
+      data: {
+        'platform': platform,
+        'device_token': deviceToken,
+        'device_label': deviceLabel,
+      },
+      options: Options(headers: {'X-Institution-Id': institutionId}),
+    );
+    return res.data ?? const {};
+  }
 }
 
 final mobileApiRepositoryProvider = Provider<MobileApiRepository>((ref) {

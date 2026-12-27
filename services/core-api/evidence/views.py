@@ -236,6 +236,14 @@ class EvidenceListCreateView(TenantScopedViewMixin, APIView):
                 **validated,
                 **extra_meta,
             )
+            if artifact.attachment:
+                from .malware import scan_evidence_artifact_or_revision
+
+                scan_evidence_artifact_or_revision(artifact)
+            else:
+                artifact.scan_status = "clean"
+                artifact.scan_engine = "no_attachment"
+                artifact.save(update_fields=["scan_status", "scan_engine", "updated_at"])
             _sync_claimed_skills_to_competencies(
                 institution=membership.institution,
                 student=student,
@@ -476,7 +484,10 @@ class EvidenceResubmitView(TenantScopedViewMixin, APIView):
             artifact.verified_at = None
             artifact.resubmitted_at = timezone.now()
             artifact.save()
+            if artifact.attachment:
+                from .malware import scan_evidence_artifact_or_revision
 
+                scan_evidence_artifact_or_revision(artifact)
             _sync_claimed_skills_to_competencies(
                 institution=membership.institution,
                 student=artifact.student,
@@ -587,6 +598,15 @@ class EvidenceDownloadView(TenantScopedViewMixin, APIView):
             return Response(
                 {"detail": "No file attachment exists for the requested evidence version."},
                 status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if artifact.scan_status == "quarantined":
+            return Response(
+                {
+                    "detail": "Attachment is quarantined by malware/signature scanner and cannot be downloaded.",
+                    "scan_engine": artifact.scan_engine,
+                },
+                status=423,
             )
 
         try:
@@ -826,3 +846,62 @@ class EvidenceVerifyView(TenantScopedViewMixin, APIView):
             payload={"notes": notes, "rejection_reason": artifact.rejection_reason},
         )
         return Response(self.serializer_class(artifact).data)
+
+
+class EvidenceSignedUrlView(TenantScopedViewMixin, APIView):
+    """Issues short-lived signed download URLs/tokens via configured private storage backend."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("evidence.view")]
+
+    @extend_schema(operation_id="v1_evidence_signed_url")
+    def get(self, request, institution_id, evidence_id):
+        from .storage import StorageConfigurationError, resolve_storage_backend
+
+        membership = self.get_verified_membership()
+        artifact = get_object_or_404(
+            EvidenceArtifact.objects.select_related("student", "student__user", "institution"),
+            id=evidence_id,
+        )
+        self.check_object_permissions(request, artifact)
+        _assert_recruiter_evidence_allowed(membership, artifact)
+        if artifact.scan_status == "quarantined":
+            return Response(
+                {"detail": "Quarantined attachments cannot be issued signed download links."},
+                status=423,
+            )
+        if not artifact.attachment or not artifact.attachment.name:
+            return Response({"detail": "No attachment exists on this artifact."}, status=status.HTTP_404_NOT_FOUND)
+
+        backend = resolve_storage_backend()
+        object_key = artifact.storage_object_key or backend.build_object_key(
+            str(membership.institution_id),
+            artifact.attachment.name,
+        )
+        try:
+            signed_info = backend.generate_signed_download_url(
+                institution_id=str(membership.institution_id),
+                object_key=object_key,
+                filename=sanitize_uploaded_filename(artifact.original_filename or "evidence"),
+            )
+        except StorageConfigurationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response(signed_info)
+
+
+class EvidenceScanView(TenantScopedViewMixin, APIView):
+    """Runs malware & signature scan on an evidence attachment (TPO / University Admin)."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("evidence.review")]
+
+    @extend_schema(operation_id="v1_evidence_scan")
+    def post(self, request, institution_id, evidence_id):
+        from .malware import scan_evidence_artifact_or_revision
+
+        membership = self.get_verified_membership()
+        artifact = get_object_or_404(
+            EvidenceArtifact.objects.select_related("student", "student__user", "institution"),
+            id=evidence_id,
+            institution_id=membership.institution_id,
+        )
+        outcome = scan_evidence_artifact_or_revision(artifact)
+        return Response({"artifact_id": str(artifact.id), **outcome})

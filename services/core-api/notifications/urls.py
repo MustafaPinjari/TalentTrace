@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    DevicePushTokenView,
     NotificationListView,
     NotificationMarkReadView,
     NotificationPreferenceView,
@@ -23,5 +24,10 @@ urlpatterns = [
         "institutions/<uuid:institution_id>/notifications/preferences/",
         NotificationPreferenceView.as_view(),
         name="notification-preferences",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/notifications/devices/",
+        DevicePushTokenView.as_view(),
+        name="notification-devices",
     ),
 ]

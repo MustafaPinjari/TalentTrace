@@ -20,6 +20,8 @@ class BackgroundJob(TenantScopedModel):
     job_type = models.CharField(max_length=64)
     idempotency_key = models.CharField(max_length=128)
     correlation_id = models.CharField(max_length=64, blank=True)
+    worker_id = models.CharField(max_length=96, blank=True)
+    lease_expires_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=24, choices=Status.choices, default=Status.QUEUED)
     attempts = models.PositiveSmallIntegerField(default=0)
     max_attempts = models.PositiveSmallIntegerField(default=3)

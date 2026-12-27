@@ -127,6 +127,26 @@ def fetch_repo_commit_signals(access_token: str, repo_full_name: str, github_log
     if not isinstance(commits, list):
         commits = []
 
+    try:
+        pulls = _github_get(f"/repos/{repo_full_name}/pulls?state=all&per_page=15", access_token)
+    except GitHubApiError:
+        pulls = []
+    if not isinstance(pulls, list):
+        pulls = []
+
+    pr_count = len(pulls)
+    merged_pr_count = sum(1 for pr in pulls if pr.get("merged_at"))
+    recent_prs_summary = [
+        {
+            "number": int(pr.get("number", 0) or 0),
+            "title": str(pr.get("title", ""))[:120],
+            "state": str(pr.get("state", "open")),
+            "merged": bool(pr.get("merged_at")),
+            "author_login": str(((pr.get("user") or {}).get("login")) or "").lower(),
+        }
+        for pr in pulls[:10]
+    ]
+
     author_matches = 0
     recent_summary: list[dict[str, str]] = []
     for c in commits:
@@ -167,10 +187,14 @@ def fetch_repo_commit_signals(access_token: str, repo_full_name: str, github_log
         "stars_count": int(repo_meta.get("stargazers_count", 0) or 0),
         "commit_count": len(commits),
         "author_commit_count": author_matches,
+        "pr_count": pr_count,
+        "merged_pr_count": merged_pr_count,
         "recent_commits_summary": recent_summary[:10],
+        "recent_prs_summary": recent_prs_summary,
         "detected_signals": signals,
         "advisory_notes": (
-            f"Inspected {len(commits)} recent commit(s); {author_matches} matched authenticated GitHub handle @{github_login}. "
-            "Repository metadata and commits remain advisory until T&P officer review."
+            f"Inspected {len(commits)} recent commit(s) ({author_matches} matching @{github_login}) and "
+            f"{pr_count} pull request(s) ({merged_pr_count} merged). "
+            "Repository metadata, commits, and PRs remain advisory until T&P officer review."
         ),
     }

@@ -67,6 +67,17 @@ export interface UserProfile {
   memberships: MembershipSummary[];
 }
 
+export interface InstitutionInvitationRecord {
+  id: string;
+  institution: string;
+  email: string;
+  role: MembershipRole;
+  status: "pending" | "accepted" | "revoked" | "expired";
+  expires_at: string;
+  accepted_at: string | null;
+  created_at: string;
+}
+
 export type StudentStatus = "active" | "placed" | "graduated" | "inactive";
 
 export interface PaginatedResponse<T> {
@@ -657,6 +668,7 @@ export interface StudentBadgeAwardRecord {
 
 export interface LockedBadgeProgressRecord {
   definition: BadgeDefinitionRecord;
+  eligible?: boolean;
   progress_percent: number;
   progress_detail: string;
 }

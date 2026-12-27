@@ -15,7 +15,11 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
-    prompt_version: str = "2026.12.v1"
+    llm_timeout_seconds: float = 12.0
+    llm_max_retries: int = 2
+    llm_prompt_cost_per_1k_usd: float = 0.00015
+    llm_completion_cost_per_1k_usd: float = 0.00060
+    prompt_version: str = "2026.12.v2"
 
     model_config = SettingsConfigDict(
         env_file=".env",

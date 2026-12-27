@@ -530,3 +530,111 @@ class EvidenceLifecycleAndDownloadAPITests(TestCase):
                     institution=self.inst_a, action="evidence.archived"
                 ).exists()
             )
+
+
+class EvidencePhase4BStorageMalwareAndHeadersTests(TestCase):
+    """Verifies S3 SigV4 signing, dry-run migration, EICAR/MZ quarantine, and security headers."""
+
+    def setUp(self) -> None:
+        self.inst = Institution.objects.create(name="Quasar 4B", slug="q-4b", code="Q4B")
+        self.stu_user = User.objects.create_user(email="stu@q4b.edu", password="Password!2026")
+        self.client = APIClient()
+        with db_tenant_context(self.inst.id):
+            InstitutionMembership.objects.create(
+                institution=self.inst, user=self.stu_user, role=MembershipRole.STUDENT
+            )
+            self.student = StudentProfile.objects.create(
+                institution=self.inst,
+                user=self.stu_user,
+                enrollment_number="Q4B01",
+                department="CSE",
+            )
+
+    def test_eicar_or_disguised_executable_is_quarantined_and_download_blocked(self) -> None:
+        from evidence.malware import EICAR_SIGNATURE, scan_bytes_and_file
+
+        # Verify pure EICAR signature rule directly in memory without tripping Windows Defender file locks
+        eicar_outcome = scan_bytes_and_file(EICAR_SIGNATURE, filename="eicar.txt")
+        self.assertEqual(eicar_outcome.status, "quarantined")
+
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w") as zf:
+            zf.writestr("payload.bin", b"\x7fELF\x02\x01\x01\x00HiddenELFInZip")
+
+        with tempfile.TemporaryDirectory() as media_tmp:
+            with override_settings(
+                MEDIA_ROOT=media_tmp,
+                SECURE_SSL_REDIRECT=False,
+                SESSION_COOKIE_SECURE=False,
+                CSRF_COOKIE_SECURE=False,
+            ):
+                self.client.force_authenticate(user=self.stu_user)
+                disguised_zip = SimpleUploadedFile(
+                    "malicious_bundle.zip",
+                    zip_buf.getvalue(),
+                    content_type="application/zip",
+                )
+                resp = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst.id}/evidence/",
+                    {
+                        "kind": "project",
+                        "title": "Infected Report",
+                        "summary": "Should be quarantined automatically on upload.",
+                        "attachment": disguised_zip,
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+                self.assertEqual(resp.data["scan_status"], "quarantined")
+                self.assertEqual(resp.data["verification_status"], "flagged")
+                ev_id = resp.data["id"]
+
+                dl = self.client.get(
+                    f"/api/v1/tenants/institutions/{self.inst.id}/evidence/{ev_id}/download/"
+                )
+                self.assertEqual(dl.status_code, 423)
+
+                signed = self.client.get(
+                    f"/api/v1/tenants/institutions/{self.inst.id}/evidence/{ev_id}/signed-url/"
+                )
+                self.assertEqual(signed.status_code, 423)
+                self.assertIn("Content-Security-Policy", signed.headers)
+                self.assertIn("Permissions-Policy", signed.headers)
+
+    def test_s3_presigned_url_and_dry_run_migration_command(self) -> None:
+        from django.core.management import call_command
+        from evidence.storage import S3EvidenceStorageBackend, verify_signed_download_token
+
+        with override_settings(
+            EVIDENCE_STORAGE_BACKEND="s3",
+            EVIDENCE_S3_BUCKET="tt-evidence-private",
+            EVIDENCE_S3_REGION="ap-south-1",
+            EVIDENCE_S3_ACCESS_KEY_ID="AKIATESTEXAMPLE123",
+            EVIDENCE_S3_SECRET_ACCESS_KEY="test-secret-key-not-real",
+        ):
+            s3 = S3EvidenceStorageBackend()
+            cfg = s3.check_configuration()
+            self.assertTrue(cfg["configured"])
+            key = s3.build_object_key(str(self.inst.id), "tenants/doc.pdf")
+            signed = s3.generate_signed_download_url(
+                institution_id=str(self.inst.id),
+                object_key=key,
+                filename="doc.pdf",
+                ttl_seconds=90,
+            )
+            self.assertIn("X-Amz-Signature=", signed["signed_url"])
+
+        out = io.StringIO()
+        call_command("migrate_evidence_storage", dry_run=True, institution_id=str(self.inst.id), stdout=out)
+        self.assertIn('"dry_run": true', out.getvalue())
+
+        from evidence.storage import LocalEvidenceStorageBackend
+
+        local = LocalEvidenceStorageBackend()
+        tok = local.generate_signed_download_url(
+            institution_id=str(self.inst.id),
+            object_key="tenants/x.pdf",
+            filename="x.pdf",
+        )["signed_token"]
+        parsed = verify_signed_download_token(tok)
+        self.assertEqual(parsed["inst"], str(self.inst.id))

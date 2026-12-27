@@ -122,8 +122,21 @@ export function InterviewAndOfferPanel({
   const [offerLpa, setOfferLpa] = useState("15 LPA");
   const [offerDetails, setOfferDetails] = useState("Full-time graduate software engineering role");
   const [feedbackByIv, setFeedbackByIv] = useState<Record<string, string>>({});
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const canManage = role === "tp_officer" || role === "recruiter";
+
+  async function runBusy(key: string, fn: () => Promise<void>) {
+    if (busyKey) return;
+    setBusyKey(key);
+    try {
+      await fn();
+    } catch (err) {
+      onFail(err);
+    } finally {
+      setBusyKey(null);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -170,10 +183,11 @@ export function InterviewAndOfferPanel({
                 />
                 <Button
                   size="sm"
-                  onClick={async () => {
-                    const targetApp = selectedAppId || approvedApps[0]?.id;
-                    if (!targetApp) return;
-                    try {
+                  disabled={busyKey !== null}
+                  onClick={() =>
+                    void runBusy("schedule-iv", async () => {
+                      const targetApp = selectedAppId || approvedApps[0]?.id;
+                      if (!targetApp) return;
                       await tenantService.scheduleInterview(instId, {
                         application_id: targetApp,
                         round_number: interviews.filter((i) => i.application === targetApp).length + 1,
@@ -184,13 +198,11 @@ export function InterviewAndOfferPanel({
                       });
                       onNotify("Interview round scheduled and candidate notified.");
                       await onRefresh();
-                    } catch (err) {
-                      onFail(err);
-                    }
-                  }}
+                    })
+                  }
                 >
                   <CalendarClock className="h-4 w-4" />
-                  Schedule Next Round
+                  {busyKey === "schedule-iv" ? "Scheduling..." : "Schedule Next Round"}
                 </Button>
               </div>
             )}
@@ -375,8 +387,9 @@ export function InterviewAndOfferPanel({
                   {role === "tp_officer" && offer.status === "pending_approval" ? (
                     <Button
                       size="sm"
-                      onClick={async () => {
-                        try {
+                      disabled={busyKey !== null}
+                      onClick={() =>
+                        void runBusy(`rel-${offer.id}`, async () => {
                           await tenantService.actionOffer(
                             instId,
                             offer.id,
@@ -385,10 +398,8 @@ export function InterviewAndOfferPanel({
                           );
                           onNotify("Offer approved & released to student.");
                           await onRefresh();
-                        } catch (err) {
-                          onFail(err);
-                        }
-                      }}
+                        })
+                      }
                     >
                       Approve &amp; Release
                     </Button>
@@ -397,15 +408,14 @@ export function InterviewAndOfferPanel({
                     <>
                       <Button
                         size="sm"
-                        onClick={async () => {
-                          try {
+                        disabled={busyKey !== null}
+                        onClick={() =>
+                          void runBusy(`acc-${offer.id}`, async () => {
                             await tenantService.actionOffer(instId, offer.id, "accept", "Accepted!");
                             onNotify("Offer accepted — standing updated to Placed.");
                             await onRefresh();
-                          } catch (err) {
-                            onFail(err);
-                          }
-                        }}
+                          })
+                        }
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Accept Offer
@@ -413,15 +423,14 @@ export function InterviewAndOfferPanel({
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={async () => {
-                          try {
+                        disabled={busyKey !== null}
+                        onClick={() =>
+                          void runBusy(`rej-${offer.id}`, async () => {
                             await tenantService.actionOffer(instId, offer.id, "reject", "Declined");
                             onNotify("Offer declined.");
                             await onRefresh();
-                          } catch (err) {
-                            onFail(err);
-                          }
-                        }}
+                          })
+                        }
                       >
                         Decline
                       </Button>
@@ -590,6 +599,8 @@ export function ReportsAndBankPanel({
               <option value="assessments">Assessment Performance</option>
               <option value="interviews">Interview Conversion</option>
               <option value="offers">Offers &amp; Outcomes</option>
+              <option value="naac">NAAC Criterion Mapping</option>
+              <option value="nirf">NIRF Parameter Mapping</option>
             </Select>
             <Button
               size="sm"

@@ -69,10 +69,18 @@ def sign_oauth_state(user_id: str, institution_id: str) -> str:
     return _STATE_SIGNER.sign(f"{user_id}:{institution_id}:{nonce}")
 
 
-def verify_oauth_state(state_token: str, user_id: str, institution_id: str, max_age: int = 600) -> bool:
+def extract_oauth_state_nonce(
+    state_token: str, user_id: str, institution_id: str, max_age: int = 600
+) -> str | None:
     try:
         raw = _STATE_SIGNER.unsign(state_token, max_age=max_age)
     except (BadSignature, SignatureExpired):
-        return False
+        return None
     parts = raw.split(":", 2)
-    return len(parts) == 3 and parts[0] == str(user_id) and parts[1] == str(institution_id)
+    if len(parts) == 3 and parts[0] == str(user_id) and parts[1] == str(institution_id):
+        return parts[2]
+    return None
+
+
+def verify_oauth_state(state_token: str, user_id: str, institution_id: str, max_age: int = 600) -> bool:
+    return extract_oauth_state_nonce(state_token, user_id, institution_id, max_age=max_age) is not None

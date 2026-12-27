@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from .models import DriveApplication, InterviewRound, PlacementDrive, PlacementOffer
@@ -42,6 +44,13 @@ class PlacementDriveCreateSerializer(serializers.ModelSerializer):
         required=False,
         default=list,
     )
+    min_cgpa = serializers.DecimalField(
+        max_digits=4,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        max_value=Decimal("10.00"),
+        default=Decimal("0.00"),
+    )
 
     class Meta:
         model = PlacementDrive
@@ -60,6 +69,13 @@ class PlacementDriveCreateSerializer(serializers.ModelSerializer):
 class PlacementDriveUpdateSerializer(serializers.ModelSerializer):
     required_skills = serializers.ListField(
         child=serializers.CharField(max_length=80),
+        required=False,
+    )
+    min_cgpa = serializers.DecimalField(
+        max_digits=4,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        max_value=Decimal("10.00"),
         required=False,
     )
 

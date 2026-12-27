@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   Award,
@@ -17,6 +17,7 @@ import {
 
 import { AuthStoryIllustration } from "@/components/illustrations/EditorialArtwork";
 import { BrandFooter } from "@/components/layout/BrandFooter";
+import { ServiceHealthBadge } from "@/components/shared/ServiceHealthBadge";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { Badge, Button, InlineAlert, Input } from "@/components/ui/Primitives";
 import { useServiceHealth } from "@/hooks/useServiceHealth";
@@ -71,12 +72,14 @@ interface LoginScreenProps {
   onAuthenticated: (user: UserProfile) => void;
   embedded?: boolean;
   preselectedEmail?: string;
+  initialNotice?: string | null;
 }
 
 export function LoginScreen({
   onAuthenticated,
   embedded = false,
   preselectedEmail,
+  initialNotice = null,
 }: LoginScreenProps) {
   const [selectedRoleKey, setSelectedRoleKey] = useState<string>("student");
   const [trackedPreselect, setTrackedPreselect] = useState<string>("");
@@ -85,7 +88,28 @@ export function LoginScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { coreStatus, agentStatus } = useServiceHealth(!embedded);
+  const [sessionStateLabel, setSessionStateLabel] = useState<string>(
+    initialNotice ? "SESSION EXPIRED" : "NOT AUTHENTICATED",
+  );
+  const [noticeBanner, setNoticeBanner] = useState<string | null>(initialNotice);
+  const { coreStatus, agentStatus, runnerStatus, coreDetail, refreshHealth } =
+    useServiceHealth(!embedded);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let active = true;
+    const reason = new URLSearchParams(window.location.search).get("reason");
+    if (reason === "session_expired") {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setSessionStateLabel("SESSION EXPIRED");
+        setNoticeBanner("SESSION EXPIRED · Your previous session expired. Sign in again.");
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (preselectedEmail && preselectedEmail !== trackedPreselect) {
     setTrackedPreselect(preselectedEmail);
@@ -97,14 +121,27 @@ export function LoginScreen({
   async function handleLogin(targetEmail: string, targetPassword: string) {
     setSubmitting(true);
     setError(null);
+    setNoticeBanner(null);
     try {
       const user = await authService.login(targetEmail, targetPassword);
       onAuthenticated(user);
     } catch (err) {
       if (err instanceof ApiClientError) {
-        setError(err.message);
+        if (err.category === "authentication_failed") {
+          setSessionStateLabel("AUTHENTICATION FAILED");
+          setError(`AUTHENTICATION FAILED · ${err.message}`);
+        } else if (err.category === "access_denied") {
+          setSessionStateLabel("ACCESS DENIED");
+          setError(`ACCESS DENIED · ${err.message}`);
+        } else if (err.category === "offline" || err.category === "timeout") {
+          void refreshHealth();
+          setError(`${err.statusLabel} · ${err.message}`);
+        } else {
+          setError(err.message);
+        }
       } else {
-        setError("Could not reach Core API. Verify services/core-api is running on port 8000.");
+        void refreshHealth();
+        setError("OFFLINE · Could not reach Core API on http://127.0.0.1:8000.");
       }
     } finally {
       setSubmitting(false);
@@ -203,6 +240,7 @@ export function LoginScreen({
           </div>
         </div>
 
+        {noticeBanner ? <InlineAlert tone="info" message={noticeBanner} /> : null}
         {error ? <InlineAlert tone="error" message={error} /> : null}
 
         <Button
@@ -274,29 +312,21 @@ export function LoginScreen({
             <BrandMark size={42} showWordmark />
           </Link>
 
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <Badge tone={coreStatus === "online" ? "success" : coreStatus === "offline" ? "danger" : "neutral"}>
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${
-                  coreStatus === "online"
-                    ? "bg-[#146c43]"
-                    : coreStatus === "offline"
-                      ? "bg-[#a61d14]"
-                      : "bg-[#6e6a68]"
-                }`}
-              />
-              Core API · {coreStatus}
-            </Badge>
-            <Badge tone={agentStatus === "online" ? "lavender" : "neutral"} className="hidden sm:inline-flex">
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${
-                  agentStatus === "online" ? "bg-[#5a3494]" : "bg-[#6e6a68]"
-                }`}
-              />
-              Agent API · {agentStatus}
-            </Badge>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span data-testid="auth-state-badge" className="inline-flex">
+              <Badge tone="neutral">{sessionStateLabel}</Badge>
+            </span>
+            <ServiceHealthBadge service="core" status={coreStatus} detail={coreDetail} />
+            <ServiceHealthBadge
+              service="agent"
+              status={agentStatus}
+              className="hidden sm:inline-flex"
+            />
+            <ServiceHealthBadge
+              service="runner"
+              status={runnerStatus}
+              className="hidden md:inline-flex"
+            />
           </div>
         </div>
       </header>

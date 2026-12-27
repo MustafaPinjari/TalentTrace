@@ -1,5 +1,7 @@
 """Phase 3D notifications idempotency, preference, and read-marking tests."""
 
+from unittest.mock import patch
+
 from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -7,6 +9,8 @@ from rest_framework.test import APITestCase
 from accounts.models import User
 from notifications.models import Notification
 from notifications.service import dispatch_notification
+from notifications.templates import render_email_bundle
+from ops.models import BackgroundJob
 from tenants.models import Institution, InstitutionMembership, MembershipRole
 from tenants.rls import db_tenant_context
 
@@ -75,3 +79,39 @@ class NotificationsWorkflowTests(APITestCase):
                 idempotency_key="offer-key-2",
             )
             self.assertIsNone(skipped)
+
+    def test_templated_email_render_and_smtp_failure_enqueues_retry(self) -> None:
+        plain, html = render_email_bundle(
+            template_key="verification",
+            title="Skill Verified",
+            body="Django Specialist passed human review.",
+            institution_name="Quasar Notif",
+            action_url="https://talenttrace.local/verify/123",
+            metadata={"Skill": "Django"},
+        )
+        self.assertIn("COMPETENCY & EVIDENCE", plain)
+        self.assertIn("https://talenttrace.local/verify/123", html)
+
+        with override_settings(EMAIL_HOST="smtp.example.invalid", EMAIL_PORT=587):
+            with patch(
+                "notifications.service.send_templated_email",
+                side_effect=OSError("SMTP unreachable"),
+            ):
+                with db_tenant_context(self.inst.id):
+                    n = dispatch_notification(
+                        institution=self.inst,
+                        recipient=self.user,
+                        category=Notification.Category.VERIFICATION,
+                        title="SMTP Fail Check",
+                        body="Should enqueue retry",
+                        idempotency_key="smtp-fail-1",
+                    )
+                    self.assertIsNotNone(n)
+                    self.assertEqual(n.email_status, "smtp_error_queued_retry")
+                    self.assertTrue(
+                        BackgroundJob.objects.filter(
+                            institution=self.inst,
+                            job_type="send_email",
+                            idempotency_key=f"email_retry:{n.id}",
+                        ).exists()
+                    )

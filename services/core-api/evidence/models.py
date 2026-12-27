@@ -141,6 +141,13 @@ class EvidenceArtifact(TenantScopedModel):
     file_size_bytes = models.PositiveIntegerField(default=0)
     file_sha256 = models.CharField(max_length=64, blank=True, editable=False)
     sha256_fingerprint = models.CharField(max_length=64, editable=False)
+    scan_status = models.CharField(max_length=24, default="pending")
+    scan_engine = models.CharField(max_length=48, blank=True)
+    scan_detail = models.TextField(blank=True)
+    scanned_at = models.DateTimeField(null=True, blank=True)
+    quarantined_at = models.DateTimeField(null=True, blank=True)
+    storage_backend = models.CharField(max_length=24, default="local")
+    storage_object_key = models.CharField(max_length=255, blank=True)
     version = models.PositiveIntegerField(default=1)
     verification_status = models.CharField(
         max_length=24,
@@ -296,6 +303,8 @@ class EvidenceRevision(TenantScopedModel):
     file_size_bytes = models.PositiveIntegerField(default=0)
     file_sha256 = models.CharField(max_length=64, blank=True, editable=False)
     sha256_fingerprint = models.CharField(max_length=64, editable=False)
+    scan_status = models.CharField(max_length=24, default="clean")
+    storage_object_key = models.CharField(max_length=255, blank=True)
     verification_status = models.CharField(
         max_length=24,
         choices=EvidenceArtifact.VerificationStatus.choices,
