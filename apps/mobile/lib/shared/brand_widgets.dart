@@ -8,8 +8,8 @@ class TalentTraceInkCard extends StatelessWidget {
     required this.child,
     this.backgroundColor = AppTheme.pureWhite,
     this.borderColor = AppTheme.inkBlack,
-    this.padding = const EdgeInsets.all(18),
-    this.shadowOffset = 4,
+    this.padding = const EdgeInsets.all(14),
+    this.shadowOffset = 3,
   });
 
   final Widget child;
@@ -23,11 +23,11 @@ class TalentTraceInkCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: borderColor, width: 1.75),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor, width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: AppTheme.inkBlack.withValues(alpha: 0.9),
+            color: AppTheme.inkBlack.withValues(alpha: 0.88),
             offset: Offset(0, shadowOffset),
             blurRadius: 0,
           ),
@@ -56,16 +56,16 @@ class TalentTraceBrandBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: borderColor, width: 1.25),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: borderColor, width: 1.15),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 12,
+          fontSize: 10.5,
           fontWeight: FontWeight.w700,
           color: textColor,
         ),
@@ -75,30 +75,35 @@ class TalentTraceBrandBadge extends StatelessWidget {
 }
 
 class TalentTraceMark extends StatelessWidget {
-  const TalentTraceMark({super.key, this.size = 36});
+  const TalentTraceMark({super.key, this.size = 30});
 
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    return Image.asset(
-      'assets/branding/talenttrace-logo.png',
-      height: size,
-      fit: BoxFit.contain,
-      errorBuilder: (context, error, stackTrace) => Container(
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.24),
+      child: Image.asset(
+        'assets/branding/talenttrace-icon.png',
         width: size,
         height: size,
-        decoration: BoxDecoration(
-          color: AppTheme.lavenderSoft,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppTheme.inkBlack, width: 1.75),
-        ),
-        child: const Center(
-          child: Text(
-            'T',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              color: AppTheme.coralOrange,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: AppTheme.lavenderSoft,
+            borderRadius: BorderRadius.circular(size * 0.24),
+            border: Border.all(color: AppTheme.inkBlack, width: 1.5),
+          ),
+          child: const Center(
+            child: Text(
+              'T',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 14,
+                color: AppTheme.coralOrange,
+              ),
             ),
           ),
         ),
@@ -108,27 +113,36 @@ class TalentTraceMark extends StatelessWidget {
 }
 
 class TalentTraceFullLogo extends StatelessWidget {
-  const TalentTraceFullLogo({super.key, this.height = 56});
+  const TalentTraceFullLogo({super.key, this.height = 46});
 
   final double height;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Image.asset(
-        'assets/branding/talenttrace-logo.png',
-        height: height,
-        fit: BoxFit.contain,
-        errorBuilder: (context, error, stackTrace) => const Text(
-          'TalentTrace',
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.w700,
-            color: AppTheme.inkBlack,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TalentTraceMark(size: height),
+        const SizedBox(width: 10),
+        Flexible(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.asset(
+              'assets/branding/talenttrace-logo.png',
+              height: height * 0.82,
+              fit: BoxFit.contain,
+              errorBuilder: (context, error, stackTrace) => const Text(
+                'TalentTrace',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.inkBlack,
+                ),
+              ),
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

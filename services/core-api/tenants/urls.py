@@ -3,6 +3,7 @@ from django.urls import path
 from .sso_views import (
     SSOAuthorizeView,
     SSOCallbackView,
+    SSOLogoutView,
     SSOProviderListCreateView,
     TenantEventStreamView,
 )
@@ -76,6 +77,11 @@ urlpatterns = [
         "institutions/<uuid:institution_id>/sso/callback/",
         SSOCallbackView.as_view(),
         name="sso-callback",
+    ),
+    path(
+        "institutions/<uuid:institution_id>/sso/logout/",
+        SSOLogoutView.as_view(),
+        name="sso-logout",
     ),
     path(
         "institutions/<uuid:institution_id>/events/stream/",

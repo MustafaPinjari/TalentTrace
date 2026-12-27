@@ -141,3 +141,68 @@ class OpsMonitoringAndQueueTests(APITestCase):
                 execute_job(job)
                 job.refresh_from_db()
                 self.assertEqual(job.status, BackgroundJob.Status.SUCCEEDED)
+
+    def test_worker_crash_lease_reclamation_retry_backoff_and_dlq(self) -> None:
+        from datetime import timedelta
+        from django.core.management import call_command
+        from django.utils import timezone
+        from ops.queue import claim_due_jobs, enqueue_job, execute_job
+
+        with db_tenant_context(self.inst.id):
+            crashed = enqueue_job(
+                institution=self.inst,
+                job_type="noop_health",
+                idempotency_key="crash-lease-1",
+                created_by=self.admin,
+            )
+            # Simulate crashed worker holding an expired lease
+            crashed.status = BackgroundJob.Status.RUNNING
+            crashed.worker_id = "dead-worker-99"
+            crashed.lease_expires_at = timezone.now() - timedelta(seconds=30)
+            crashed.save(update_fields=["status", "worker_id", "lease_expires_at"])
+
+            reclaimed = claim_due_jobs(self.inst.id, worker_id="recovery-worker", limit=5, lease_seconds=60)
+            self.assertEqual([j.id for j in reclaimed], [crashed.id])
+            crashed.refresh_from_db()
+            self.assertEqual(crashed.worker_id, "recovery-worker")
+            execute_job(reclaimed[0], already_claimed=True)
+            crashed.refresh_from_db()
+            self.assertEqual(crashed.status, BackgroundJob.Status.SUCCEEDED)
+
+            # Unsupported job type triggers retry backoff -> final DEAD_LETTER on exhaustion
+            bad = enqueue_job(
+                institution=self.inst,
+                job_type="nonexistent_handler_xyz",
+                idempotency_key="dlq-test-1",
+                created_by=self.admin,
+            )
+            bad.max_attempts = 2
+            bad.save(update_fields=["max_attempts"])
+
+            claim_1 = claim_due_jobs(self.inst.id, worker_id="dlq-w1", limit=5, lease_seconds=60)
+            self.assertIn(bad.id, [j.id for j in claim_1])
+            execute_job(claim_1[0], already_claimed=True)
+            bad.refresh_from_db()
+            self.assertEqual(bad.status, BackgroundJob.Status.RETRYING)
+            self.assertEqual(bad.attempts, 1)
+
+            # Advance next_retry_at past backoff window -> final attempt hits DEAD_LETTER
+            bad.next_retry_at = timezone.now() - timedelta(seconds=1)
+            bad.save(update_fields=["next_retry_at"])
+            claim_2 = claim_due_jobs(self.inst.id, worker_id="dlq-w2", limit=5, lease_seconds=60)
+            self.assertIn(bad.id, [j.id for j in claim_2])
+            execute_job(claim_2[0], already_claimed=True)
+            bad.refresh_from_db()
+            self.assertEqual(bad.status, BackgroundJob.Status.DEAD_LETTER)
+            self.assertEqual(bad.attempts, 2)
+
+            # Clean management command execution (--once --max-jobs 2)
+            enqueue_job(
+                institution=self.inst,
+                job_type="noop_health",
+                idempotency_key="cmd-once-1",
+                created_by=self.admin,
+            )
+            call_command("run_worker", institution_id=str(self.inst.id), once=True, limit=5)
+            done = BackgroundJob.objects.get(institution=self.inst, idempotency_key="cmd-once-1")
+            self.assertEqual(done.status, BackgroundJob.Status.SUCCEEDED)

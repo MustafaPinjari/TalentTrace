@@ -99,7 +99,7 @@ class _AdminMobileWorkspaceState extends ConsumerState<AdminMobileWorkspace> {
       appBar: AppBar(
         title: Row(
           children: [
-            const TalentTraceMark(size: 30),
+            const TalentTraceMark(size: 26),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -128,7 +128,7 @@ class _AdminMobileWorkspaceState extends ConsumerState<AdminMobileWorkspace> {
               TalentTraceInkCard(
                 backgroundColor: AppTheme.yellowSoft,
                 padding: const EdgeInsets.all(12),
-                child: Text(_statusMessage!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                child: Text(_statusMessage!, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
               ),
               const SizedBox(height: 12),
             ],
@@ -162,7 +162,7 @@ class _AdminMobileWorkspaceState extends ConsumerState<AdminMobileWorkspace> {
       children: [
         const TalentTraceBrandBadge(label: 'INSTITUTION GOVERNANCE'),
         const SizedBox(height: 8),
-        const Text('Multi-Tenant RBAC & Audit Center', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const Text('Multi-Tenant RBAC & Audit Center', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
         GridView.count(
           crossAxisCount: 2,
@@ -188,9 +188,9 @@ class _AdminMobileWorkspaceState extends ConsumerState<AdminMobileWorkspace> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.textSecondary)),
+          Text(label, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppTheme.textSecondary)),
           const SizedBox(height: 4),
-          Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.inkBlack)),
+          Text(value, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.inkBlack)),
         ],
       ),
     );
@@ -200,7 +200,7 @@ class _AdminMobileWorkspaceState extends ConsumerState<AdminMobileWorkspace> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Institutional Memberships', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Institutional Memberships', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         ..._memberships.map(
           (m) => Card(
@@ -222,7 +222,7 @@ class _AdminMobileWorkspaceState extends ConsumerState<AdminMobileWorkspace> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Audit Chain', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Audit Chain', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         ..._auditLogs.map(
           (a) => Card(
@@ -243,7 +243,7 @@ class _AdminMobileWorkspaceState extends ConsumerState<AdminMobileWorkspace> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Plan & Monthly Usage', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Plan & Monthly Usage', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         Card(
           child: Padding(
@@ -253,7 +253,7 @@ class _AdminMobileWorkspaceState extends ConsumerState<AdminMobileWorkspace> {
               children: [
                 Text(
                   'Active Plan: ${sub['plan_name'] ?? 'Campus Starter'} (${sub['status'] ?? 'trial'})',
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
                 ),
                 const SizedBox(height: 8),
                 Text('Tracked Students: ${usage['students_count'] ?? 0}'),
@@ -270,7 +270,7 @@ class _AdminMobileWorkspaceState extends ConsumerState<AdminMobileWorkspace> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Governance Notifications', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Governance Notifications', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         ..._notifications.map(
           (n) => Card(

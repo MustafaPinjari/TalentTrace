@@ -8,7 +8,9 @@ import hashlib
 import hmac
 import time
 from typing import Any
+import urllib.error
 import urllib.parse
+import urllib.request
 
 from django.conf import settings
 from django.core import signing
@@ -82,7 +84,7 @@ class LocalEvidenceStorageBackend(EvidenceStorageBackend):
 
 
 class S3EvidenceStorageBackend(EvidenceStorageBackend):
-    """Amazon S3 / S3-compatible (MinIO, R2) SigV4 presigned GET boundary with SSE-KMS/AES256."""
+    """Amazon S3 / S3-compatible (MinIO, R2) SigV4 PUT/GET boundary with SSE-KMS/AES256."""
 
     name = "s3"
 
@@ -120,6 +122,108 @@ class S3EvidenceStorageBackend(EvidenceStorageBackend):
         k_service = self._sign(k_region, "s3")
         return self._sign(k_service, "aws4_request")
 
+    def _build_host_and_uri(self, object_key: str) -> tuple[str, str, str]:
+        if self.endpoint:
+            parsed = urllib.parse.urlparse(self.endpoint)
+            host = parsed.netloc
+            scheme = parsed.scheme or "https"
+            canonical_uri = f"/{self.bucket}/{urllib.parse.quote(object_key, safe='/')}"
+        else:
+            host = f"{self.bucket}.s3.{self.region}.amazonaws.com"
+            scheme = "https"
+            canonical_uri = f"/{urllib.parse.quote(object_key, safe='/')}"
+        return scheme, host, canonical_uri
+
+    def upload_object(
+        self,
+        *,
+        object_key: str,
+        payload_bytes: bytes,
+        content_type: str = "application/octet-stream",
+        sha256_hex: str = "",
+    ) -> dict[str, Any]:
+        """Executes AWS SigV4 PUT upload with SSE-KMS/AES256 and private ACL headers."""
+        if not (self.bucket and self.access_key and self.secret_key):
+            raise StorageConfigurationError(
+                "S3 storage selected but EVIDENCE_S3_BUCKET / ACCESS_KEY / SECRET_KEY are unset."
+            )
+        now = datetime.now(dt_timezone.utc)
+        amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+        date_stamp = now.strftime("%Y%m%d")
+        scheme, host, canonical_uri = self._build_host_and_uri(object_key)
+        payload_hash = sha256_hex or hashlib.sha256(payload_bytes).hexdigest()
+        sse_val = "aws:kms" if self.kms_key_id else "AES256"
+
+        headers_to_sign = {
+            "host": host,
+            "x-amz-acl": "private",
+            "x-amz-content-sha256": payload_hash,
+            "x-amz-date": amz_date,
+            "x-amz-meta-sha256": payload_hash,
+            "x-amz-server-side-encryption": sse_val,
+        }
+        sorted_keys = sorted(headers_to_sign.keys())
+        canonical_headers = "".join(f"{k}:{headers_to_sign[k]}\n" for k in sorted_keys)
+        signed_headers = ";".join(sorted_keys)
+        canonical_req = "\n".join(
+            ["PUT", canonical_uri, "", canonical_headers, signed_headers, payload_hash]
+        )
+        credential_scope = f"{date_stamp}/{self.region}/s3/aws4_request"
+        string_to_sign = "\n".join(
+            [
+                "AWS4-HMAC-SHA256",
+                amz_date,
+                credential_scope,
+                hashlib.sha256(canonical_req.encode("utf-8")).hexdigest(),
+            ]
+        )
+        signature = hmac.new(
+            self._signing_key(date_stamp),
+            string_to_sign.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        auth_header = (
+            f"AWS4-HMAC-SHA256 Credential={self.access_key}/{credential_scope}, "
+            f"SignedHeaders={signed_headers}, Signature={signature}"
+        )
+        req = urllib.request.Request(
+            f"{scheme}://{host}{canonical_uri}",
+            data=payload_bytes,
+            method="PUT",
+            headers={
+                "Content-Type": content_type,
+                "Authorization": auth_header,
+                "x-amz-acl": "private",
+                "x-amz-content-sha256": payload_hash,
+                "x-amz-date": amz_date,
+                "x-amz-meta-sha256": payload_hash,
+                "x-amz-server-side-encryption": sse_val,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                return {"uploaded": True, "status": resp.status, "object_key": object_key, "sha256": payload_hash}
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"S3 PUT failed with HTTP {exc.code}") from exc
+
+    def verify_remote_sha256(self, *, object_key: str, expected_sha256: str) -> tuple[bool, str]:
+        """Streams object via presigned GET URL and verifies live SHA-256 matches local digest."""
+        signed = self.generate_signed_download_url(
+            institution_id="verify",
+            object_key=object_key,
+            filename="verify.bin",
+            ttl_seconds=60,
+        )
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(signed["signed_url"], timeout=15) as resp:
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                digest.update(chunk)
+        actual = digest.hexdigest()
+        return (actual == (expected_sha256 or "").lower()), actual
+
     def generate_signed_download_url(
         self,
         *,
@@ -136,16 +240,7 @@ class S3EvidenceStorageBackend(EvidenceStorageBackend):
         now = datetime.now(dt_timezone.utc)
         amz_date = now.strftime("%Y%m%dT%H%M%SZ")
         date_stamp = now.strftime("%Y%m%d")
-
-        if self.endpoint:
-            parsed = urllib.parse.urlparse(self.endpoint)
-            host = parsed.netloc
-            scheme = parsed.scheme or "https"
-            canonical_uri = f"/{self.bucket}/{urllib.parse.quote(object_key, safe='/')}"
-        else:
-            host = f"{self.bucket}.s3.{self.region}.amazonaws.com"
-            scheme = "https"
-            canonical_uri = f"/{urllib.parse.quote(object_key, safe='/')}"
+        scheme, host, canonical_uri = self._build_host_and_uri(object_key)
 
         credential_scope = f"{date_stamp}/{self.region}/s3/aws4_request"
         query_params = {

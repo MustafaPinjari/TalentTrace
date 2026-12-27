@@ -242,10 +242,11 @@ export function InterviewAndOfferPanel({
                 <Button
                   size="sm"
                   variant="ink"
-                  onClick={async () => {
-                    const targetApp = selectedAppId || approvedApps[0]?.id;
-                    if (!targetApp) return;
-                    try {
+                  disabled={busyKey !== null}
+                  onClick={() =>
+                    void runBusy("create-offer", async () => {
+                      const targetApp = selectedAppId || approvedApps[0]?.id;
+                      if (!targetApp) return;
                       await tenantService.createOffer(instId, {
                         application_id: targetApp,
                         compensation_lpa: offerLpa,
@@ -253,13 +254,11 @@ export function InterviewAndOfferPanel({
                       });
                       onNotify("Placement offer recorded in institutional workflow.");
                       await onRefresh();
-                    } catch (err) {
-                      onFail(err);
-                    }
-                  }}
+                    })
+                  }
                 >
                   <Gift className="h-4 w-4" />
-                  Create Offer
+                  {busyKey === "create-offer" ? "Creating..." : "Create Offer"}
                 </Button>
               </div>
             )}
@@ -307,8 +306,9 @@ export function InterviewAndOfferPanel({
                     />
                     <Button
                       size="sm"
-                      onClick={async () => {
-                        try {
+                      disabled={busyKey !== null}
+                      onClick={() =>
+                        void runBusy(`complete-iv-${iv.id}`, async () => {
                           await tenantService.updateInterview(instId, iv.id, {
                             status: "completed",
                             technical_score: 88,
@@ -318,27 +318,41 @@ export function InterviewAndOfferPanel({
                           });
                           onNotify("Interview feedback saved.");
                           await onRefresh();
-                        } catch (err) {
-                          onFail(err);
-                        }
-                      }}
+                        })
+                      }
                     >
                       Complete &amp; Score (88/100)
                     </Button>
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={async () => {
-                        try {
+                      disabled={busyKey !== null}
+                      onClick={() =>
+                        void runBusy(`resched-iv-${iv.id}`, async () => {
+                          await tenantService.updateInterview(instId, iv.id, {
+                            status: "rescheduled",
+                            scheduled_at: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+                          });
+                          onNotify("Interview rescheduled (+48h) and candidate notified.");
+                          await onRefresh();
+                        })
+                      }
+                    >
+                      Reschedule (+48h)
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busyKey !== null}
+                      onClick={() =>
+                        void runBusy(`cancel-iv-${iv.id}`, async () => {
                           await tenantService.updateInterview(instId, iv.id, {
                             status: "cancelled",
                           });
                           onNotify("Interview cancelled.");
                           await onRefresh();
-                        } catch (err) {
-                          onFail(err);
-                        }
-                      }}
+                        })
+                      }
                     >
                       Cancel
                     </Button>

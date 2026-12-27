@@ -638,3 +638,224 @@ class EvidencePhase4BStorageMalwareAndHeadersTests(TestCase):
         )["signed_token"]
         parsed = verify_signed_download_token(tok)
         self.assertEqual(parsed["inst"], str(self.inst.id))
+
+    def test_live_av_unavailable_blocks_download_and_verify(self) -> None:
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        tpo_user = User.objects.create_user(email="tpo@q4b.edu", password="Password!2026")
+        with db_tenant_context(self.inst.id):
+            InstitutionMembership.objects.create(
+                institution=self.inst, user=tpo_user, role=MembershipRole.TP_OFFICER
+            )
+
+        with tempfile.TemporaryDirectory() as media_tmp:
+            with override_settings(
+                MEDIA_ROOT=media_tmp,
+                CLAMAV_HOST="127.0.0.1",
+                CLAMAV_PORT=59998,
+                EVIDENCE_REQUIRE_LIVE_AV=True,
+                SECURE_SSL_REDIRECT=False,
+                SESSION_COOKIE_SECURE=False,
+                CSRF_COOKIE_SECURE=False,
+            ):
+                self.client.force_authenticate(user=self.stu_user)
+                up = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst.id}/evidence/",
+                    {
+                        "kind": "certificate",
+                        "title": "Pending AV Check",
+                        "summary": "Valid PDF content while ClamAV is unreachable.",
+                        "claimed_skills": "Python",
+                        "attachment": SimpleUploadedFile("av.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n", content_type="application/pdf"),
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(up.status_code, status.HTTP_201_CREATED)
+                self.assertEqual(up.data["scan_status"], "scanner_unavailable")
+                ev_id = up.data["id"]
+
+                dl = self.client.get(
+                    f"/api/v1/tenants/institutions/{self.inst.id}/evidence/{ev_id}/download/"
+                )
+                self.assertEqual(dl.status_code, 423)
+
+                self.client.force_authenticate(user=tpo_user)
+                ver = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst.id}/evidence/{ev_id}/verify/",
+                    {"verification_status": "verified", "notes": "Approve"},
+                    format="json",
+                )
+                self.assertEqual(ver.status_code, status.HTTP_409_CONFLICT)
+
+    def test_s3_migration_retries_verifies_sha256_and_writes_rollback_manifest(self) -> None:
+        import io
+        import json as _json
+        import tempfile
+        from unittest.mock import patch
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.core.management import call_command
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with override_settings(
+                MEDIA_ROOT=tmpdir,
+                EVIDENCE_STORAGE_BACKEND="s3",
+                EVIDENCE_S3_BUCKET="tt-private-test",
+                EVIDENCE_S3_REGION="us-east-1",
+                EVIDENCE_S3_ACCESS_KEY_ID="AKIATEST123",
+                EVIDENCE_S3_SECRET_ACCESS_KEY="secret-test-key-val",
+                SECURE_SSL_REDIRECT=False,
+                SESSION_COOKIE_SECURE=False,
+                CSRF_COOKIE_SECURE=False,
+            ):
+                self.client.force_authenticate(user=self.stu_user)
+                up = self.client.post(
+                    f"/api/v1/tenants/institutions/{self.inst.id}/evidence/",
+                    {
+                        "kind": "certificate",
+                        "title": "Cloud Storage Artifact",
+                        "summary": "Uploaded locally then migrated to S3 boundary.",
+                        "claimed_skills": "Django",
+                        "attachment": SimpleUploadedFile("cloud.pdf", b"%PDF-1.4\nCloudContent\n%%EOF\n", content_type="application/pdf"),
+                    },
+                    format="multipart",
+                )
+                self.assertEqual(up.status_code, status.HTTP_201_CREATED)
+
+                manifest = f"{tmpdir}/rollback.json"
+                out = io.StringIO()
+                with (
+                    patch("evidence.storage.S3EvidenceStorageBackend.upload_object", return_value={"uploaded": True}),
+                    patch(
+                        "evidence.storage.S3EvidenceStorageBackend.verify_remote_sha256",
+                        side_effect=lambda object_key, expected_sha256: (True, expected_sha256),
+                    ),
+                ):
+                    call_command(
+                        "migrate_evidence_storage",
+                        target_backend="s3",
+                        institution_id=str(self.inst.id),
+                        rollback_manifest=manifest,
+                        stdout=out,
+                    )
+                rep = _json.loads(out.getvalue())
+                self.assertGreaterEqual(rep["uploaded_count"], 1)
+                self.assertEqual(rep["verified_count"], rep["uploaded_count"])
+                self.assertEqual(rep["local_files_deleted"], 0)
+                self.assertEqual(rep["failures"], [])
+                with open(manifest, "r", encoding="utf-8") as fh:
+                    rb = _json.load(fh)
+                self.assertGreaterEqual(len(rb["entries"]), 1)
+
+    def test_real_local_http_s3_roundtrip_and_delete_local_after_verify(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import io
+        import json as _json
+        import tempfile
+        import threading
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.core.management import call_command
+
+        objects: dict[str, bytes] = {}
+        auth_headers_seen: list[str] = []
+
+        class _MockS3Handler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_PUT(self):
+                key = self.path.split("?", 1)[0]
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length)
+                auth_headers_seen.append(self.headers.get("Authorization", ""))
+                objects[key] = body
+                self.send_response(200)
+                self.send_header("ETag", f'"{hashlib.md5(body).hexdigest()}"')
+                self.end_headers()
+
+            def do_HEAD(self):
+                key = self.path.split("?", 1)[0]
+                if key not in objects:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                body = objects[key]
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("ETag", f'"{hashlib.md5(body).hexdigest()}"')
+                self.end_headers()
+
+            def do_GET(self):
+                key = self.path.split("?", 1)[0]
+                if key not in objects:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                body = objects[key]
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _MockS3Handler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        payload = b"%PDF-1.4\nRealHTTPMockS3Roundtrip\n%%EOF\n"
+        from unittest.mock import patch as _patch
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                with _patch.dict("os.environ", {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}):
+                    with override_settings(
+                        MEDIA_ROOT=tmpdir,
+                        EVIDENCE_STORAGE_BACKEND="s3",
+                        EVIDENCE_S3_BUCKET="tt-local-http",
+                        EVIDENCE_S3_REGION="us-east-1",
+                        EVIDENCE_S3_ENDPOINT_URL=f"http://127.0.0.1:{port}",
+                        EVIDENCE_S3_ACCESS_KEY_ID="AKIALOCALTEST",
+                        EVIDENCE_S3_SECRET_ACCESS_KEY="local-secret-test-key",
+                        SECURE_SSL_REDIRECT=False,
+                        SESSION_COOKIE_SECURE=False,
+                        CSRF_COOKIE_SECURE=False,
+                    ):
+                        self.client.force_authenticate(user=self.stu_user)
+                        up = self.client.post(
+                            f"/api/v1/tenants/institutions/{self.inst.id}/evidence/",
+                            {
+                                "kind": "certificate",
+                                "title": "Real HTTP S3 Roundtrip",
+                                "summary": "Exercises real TCP HTTP PUT/GET/SHA256 verification.",
+                                "claimed_skills": "PostgreSQL",
+                                "attachment": SimpleUploadedFile("s3http.pdf", payload, content_type="application/pdf"),
+                            },
+                            format="multipart",
+                        )
+                        self.assertEqual(up.status_code, status.HTTP_201_CREATED)
+                        with db_tenant_context(self.inst.id):
+                            ev = EvidenceArtifact.objects.get(id=up.data["id"])
+                            local_path = ev.attachment.path
+                        self.assertTrue(__import__("os").path.exists(local_path))
+
+                        out = io.StringIO()
+                        manifest = f"{tmpdir}/http_rollback.json"
+                        call_command(
+                            "migrate_evidence_storage",
+                            target_backend="s3",
+                            institution_id=str(self.inst.id),
+                            rollback_manifest=manifest,
+                            delete_local_after_verify=True,
+                            stdout=out,
+                        )
+                        rep = _json.loads(out.getvalue())
+                        self.assertEqual(rep["failures"], [], rep)
+                        self.assertEqual(rep["missing_files"], [], rep)
+                        self.assertEqual(rep["sha256_mismatches"], [], rep)
+                        self.assertGreaterEqual(rep["uploaded_count"], 1, rep)
+                        self.assertEqual(rep["verified_count"], rep["uploaded_count"])
+                        self.assertGreaterEqual(rep["local_files_deleted"], 1)
+                        self.assertFalse(__import__("os").path.exists(local_path))
+                        self.assertTrue(any("AWS4-HMAC-SHA256" in h for h in auth_headers_seen))
+                        self.assertTrue(any(v == payload for v in objects.values()))
+        finally:
+            server.shutdown()
+            server.server_close()
+

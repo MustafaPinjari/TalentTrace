@@ -231,5 +231,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Achievement Badges'), findsOneWidget);
     expect(find.text('Python Expert'), findsOneWidget);
+
+    // Sign out and verify the prominent Dummy Login button inside the main card
+    await tester.tap(find.byTooltip('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enter Workspace & Sign In'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dummy-login-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('STUDENT COMPETENCY WORKSPACE'), findsOneWidget);
   });
 }

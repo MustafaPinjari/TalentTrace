@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 import json
 
-from django.contrib.auth import get_user_model, login
+from django.contrib.auth import get_user_model, login, logout
 from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -251,6 +251,35 @@ class SSOCallbackView(APIView):
                     "protocol": provider.protocol,
                 }
             )
+
+
+class SSOLogoutView(TenantScopedViewMixin, APIView):
+    """Terminates the active SSO session, marks session record revoked, and emits AuditEvent."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="v1_sso_logout")
+    def post(self, request, institution_id):
+        from accounts.mfa import hash_session_key
+        from accounts.models import UserSession
+
+        membership = self.get_verified_membership()
+        if request.session.session_key:
+            UserSession.objects.filter(
+                user=request.user,
+                session_key_hash=hash_session_key(request.session.session_key),
+                revoked_at__isnull=True,
+            ).update(revoked_at=timezone.now())
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action="sso.logout",
+            entity_type="InstitutionMembership",
+            entity_id=str(membership.id),
+            summary="Ended SSO session and revoked session token",
+        )
+        logout(request)
+        return Response({"logged_out": True}, status=status.HTTP_200_OK)
 
 
 class TenantEventStreamView(TenantScopedViewMixin, APIView):

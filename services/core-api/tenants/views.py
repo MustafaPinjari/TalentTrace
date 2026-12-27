@@ -294,6 +294,32 @@ class InstitutionInvitationListCreateView(TenantScopedViewMixin, APIView):
             invited_by=request.user,
             ttl_hours=data["ttl_hours"],
         )
+        from notifications.service import send_templated_email
+
+        email_result = {"delivered": False, "status": "skipped_unconfigured"}
+        try:
+            email_result = send_templated_email(
+                recipient_email=inv.email,
+                subject=f"[{membership.institution.code}] You are invited to TalentTrace as {inv.get_role_display()}",
+                template_key=f"{inv.role}_invitation",
+                context={
+                    "title": f"Join {membership.institution.name}",
+                    "body": (
+                        f"You have been invited to join {membership.institution.name} "
+                        f"on TalentTrace with the {inv.get_role_display()} role."
+                    ),
+                    "institution_name": membership.institution.name,
+                    "metadata": {
+                        "Institution": membership.institution.name,
+                        "Role": inv.get_role_display(),
+                        "Invitation Token": raw_token,
+                        "Expires": inv.expires_at.isoformat(),
+                    },
+                },
+            )
+        except Exception as exc:
+            email_result = {"delivered": False, "status": f"delivery_deferred:{exc.__class__.__name__}"}
+
         AuditEvent.record(
             institution=membership.institution,
             actor=request.user,
@@ -306,6 +332,7 @@ class InstitutionInvitationListCreateView(TenantScopedViewMixin, APIView):
             {
                 "invitation": self.serializer_class(inv).data,
                 "invite_token": raw_token,
+                "email_delivery": email_result,
             },
             status=status.HTTP_201_CREATED,
         )

@@ -9,6 +9,7 @@ from .views import (
     MfaDisableView,
     MfaStatusAndSetupView,
     MfaVerifySetupView,
+    PasswordRecoveryRequestView,
     UserSessionInventoryView,
     UserSessionRevokeView,
     WebAuthnOptionsView,
@@ -30,4 +31,5 @@ urlpatterns = [
     path("sessions/", UserSessionInventoryView.as_view(), name="session-list"),
     path("sessions/<uuid:session_id>/revoke/", UserSessionRevokeView.as_view(), name="session-revoke"),
     path("invitations/accept/", AcceptInstitutionInvitationView.as_view(), name="invitation-accept"),
+    path("password-reset/", PasswordRecoveryRequestView.as_view(), name="password-reset"),
 ]

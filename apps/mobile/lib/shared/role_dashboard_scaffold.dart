@@ -113,7 +113,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                   const Text(
                     '403 · Role Route Mismatch',
                     style: TextStyle(
-                      fontSize: 19,
+                      fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: AppTheme.dangerText,
                     ),
@@ -142,7 +142,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
       appBar: AppBar(
         title: Row(
           children: [
-            const TalentTraceMark(size: 30),
+            const TalentTraceMark(size: 26),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -172,7 +172,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                     children: [
                       const Text(
                         'Institutional Notifications',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 12),
                       if (_notifications.isEmpty)
@@ -187,7 +187,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                                 children: [
                                   Text(n.title, style: const TextStyle(fontWeight: FontWeight.w700)),
                                   const SizedBox(height: 4),
-                                  Text(n.body, style: const TextStyle(fontSize: 13)),
+                                  Text(n.body, style: const TextStyle(fontSize: 11.5)),
                                 ],
                               ),
                             ),
@@ -232,7 +232,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                     Text(
                       membership.institutionName,
                       style: const TextStyle(
-                        fontSize: 20,
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: AppTheme.inkBlack,
                       ),
@@ -241,7 +241,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                     Text(
                       '${user.fullName.isEmpty ? user.email : user.fullName} · ${membership.roleDisplay}',
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 12,
                         color: AppTheme.textSecondary,
                       ),
                     ),
@@ -288,7 +288,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                 child: Text(
                   widget.privacyBanner,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w500,
                     color: AppTheme.inkBlack,
                   ),
@@ -301,14 +301,14 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
                     _error!,
-                    style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                    style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
                   ),
                 ),
               if (_overview != null && _overview!.metrics.isNotEmpty) ...[
                 const Text(
                   'Live Institutional Metrics',
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.inkBlack,
                   ),
@@ -330,7 +330,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                                 Text(
                                   entry.key.replaceAll('_', ' '),
                                   style: const TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 10.5,
                                     color: AppTheme.textSecondary,
                                   ),
                                 ),
@@ -338,7 +338,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                                 Text(
                                   entry.value.toString(),
                                   style: const TextStyle(
-                                    fontSize: 19,
+                                    fontSize: 15,
                                     fontWeight: FontWeight.w700,
                                     color: AppTheme.inkBlack,
                                   ),
@@ -356,7 +356,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                 Text(
                   _demoSnapshot!.highlightsTitle,
                   style: const TextStyle(
-                    fontSize: 16,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.inkBlack,
                   ),
@@ -378,7 +378,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                                 child: Text(
                                   item.title,
                                   style: const TextStyle(
-                                    fontSize: 14,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                     color: AppTheme.inkBlack,
                                   ),
@@ -392,7 +392,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                           Text(
                             item.subtitle,
                             style: const TextStyle(
-                              fontSize: 13,
+                              fontSize: 11.5,
                               color: AppTheme.textSecondary,
                             ),
                           ),
@@ -406,7 +406,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
               const Text(
                 'Granted Server Permission Codes',
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w700,
                   color: AppTheme.inkBlack,
                 ),
@@ -422,7 +422,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                         side: const BorderSide(color: AppTheme.border),
                         label: Text(
                           code,
-                          style: const TextStyle(fontSize: 12, color: AppTheme.inkBlack),
+                          style: const TextStyle(fontSize: 10.5, color: AppTheme.inkBlack),
                         ),
                       ),
                     )
@@ -433,7 +433,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                 const Text(
                   'Downstream Capability Status',
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.inkBlack,
                   ),
@@ -452,7 +452,7 @@ class _RoleDashboardScaffoldState extends ConsumerState<RoleDashboardScaffold> {
                             child: Text(
                               mod.label,
                               style: const TextStyle(
-                                fontSize: 14,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: AppTheme.inkBlack,
                               ),

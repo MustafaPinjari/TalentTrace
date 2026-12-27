@@ -117,7 +117,7 @@ class _TpoMobileWorkspaceState extends ConsumerState<TpoMobileWorkspace> {
       appBar: AppBar(
         title: Row(
           children: [
-            const TalentTraceMark(size: 30),
+            const TalentTraceMark(size: 26),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -146,7 +146,7 @@ class _TpoMobileWorkspaceState extends ConsumerState<TpoMobileWorkspace> {
               TalentTraceInkCard(
                 backgroundColor: AppTheme.yellowSoft,
                 padding: const EdgeInsets.all(12),
-                child: Text(_statusMessage!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                child: Text(_statusMessage!, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
               ),
               const SizedBox(height: 12),
             ],
@@ -182,7 +182,7 @@ class _TpoMobileWorkspaceState extends ConsumerState<TpoMobileWorkspace> {
         const SizedBox(height: 8),
         const Text(
           'Campus Verification & Drive Gate',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 12),
         GridView.count(
@@ -211,9 +211,9 @@ class _TpoMobileWorkspaceState extends ConsumerState<TpoMobileWorkspace> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.textSecondary)),
+          Text(label, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppTheme.textSecondary)),
           const SizedBox(height: 4),
-          Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.inkBlack)),
+          Text(value, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.inkBlack)),
         ],
       ),
     );
@@ -223,7 +223,7 @@ class _TpoMobileWorkspaceState extends ConsumerState<TpoMobileWorkspace> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Institutional Students', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Institutional Students', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         ..._students.map(
           (s) => Padding(
@@ -245,7 +245,7 @@ class _TpoMobileWorkspaceState extends ConsumerState<TpoMobileWorkspace> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Evidence Verification Queue', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Evidence Verification Queue', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         if (_evidence.isEmpty)
           const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No evidence artifacts in queue.')))
@@ -312,7 +312,7 @@ class _TpoMobileWorkspaceState extends ConsumerState<TpoMobileWorkspace> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Candidate Drive Decisions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Candidate Drive Decisions', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         if (_applications.isEmpty)
           const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No candidate drive applications awaiting review.')))
@@ -379,7 +379,7 @@ class _TpoMobileWorkspaceState extends ConsumerState<TpoMobileWorkspace> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Operational Notifications', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Operational Notifications', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         ElevatedButton.icon(
           icon: const Icon(Icons.notifications_active_outlined),

@@ -1,11 +1,13 @@
 """Multi-tenant subscription plans, quota enforcement, tamper protection, and Stripe webhooks."""
 
+from datetime import timedelta
 import hashlib
 import hmac
 import json
 import time
 
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -158,3 +160,22 @@ class BillingAndQuotaTests(APITestCase):
                 ok_canceled, meta_canceled = check_quota(self.inst, "students", increment=1)
                 self.assertFalse(ok_canceled)
                 self.assertEqual(meta_canceled["subscription_status"], "canceled")
+
+            # Active subscription past current_period_end blocks writes honestly
+            from billing.models import TenantSubscription
+
+            with db_tenant_context(self.inst.id):
+                sub = TenantSubscription.objects.get(institution=self.inst)
+                sub.status = TenantSubscription.Status.ACTIVE
+                sub.current_period_end = timezone.now() - timedelta(days=2)
+                sub.save(update_fields=["status", "current_period_end"])
+                ok_expired, meta_expired = check_quota(self.inst, "assessments", increment=1)
+                self.assertFalse(ok_expired)
+                self.assertTrue(meta_expired["expired"])
+                self.assertIn("expired", meta_expired["reason"].lower())
+
+                sub.current_period_end = timezone.now() + timedelta(days=15)
+                sub.save(update_fields=["current_period_end"])
+                ok_renewed, meta_renewed = check_quota(self.inst, "assessments", increment=1)
+                self.assertTrue(ok_renewed)
+                self.assertFalse(meta_renewed["expired"])

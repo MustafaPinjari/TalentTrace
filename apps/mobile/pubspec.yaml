@@ -63,6 +63,7 @@ flutter:
 
   assets:
     - assets/branding/talenttrace-logo.png
+    - assets/branding/talenttrace-icon.png
     - assets/images/badges/
     - assets/images/badges/expanded/
 

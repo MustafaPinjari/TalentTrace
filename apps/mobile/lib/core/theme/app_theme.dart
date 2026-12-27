@@ -38,40 +38,40 @@ class AppTheme {
     final textTheme = TextTheme(
       headlineMedium: TextStyle(
         fontFamily: kodchasanFamily,
-        fontSize: 28,
+        fontSize: 20,
         fontWeight: FontWeight.w700,
         color: textPrimary,
-        height: 1.15,
+        height: 1.2,
       ),
       titleLarge: TextStyle(
         fontFamily: kodchasanFamily,
-        fontSize: 22,
+        fontSize: 16.5,
         fontWeight: FontWeight.w700,
         color: textPrimary,
       ),
       titleMedium: TextStyle(
         fontFamily: kodchasanFamily,
-        fontSize: 17,
+        fontSize: 14.5,
         fontWeight: FontWeight.w700,
         color: textPrimary,
       ),
       bodyLarge: TextStyle(
         fontFamily: kodchasanFamily,
-        fontSize: 16,
+        fontSize: 13.5,
         fontWeight: FontWeight.w400,
         color: textPrimary,
-        height: 1.5,
+        height: 1.45,
       ),
       bodyMedium: TextStyle(
         fontFamily: kodchasanFamily,
-        fontSize: 15,
+        fontSize: 12.5,
         fontWeight: FontWeight.w400,
         color: textSecondary,
-        height: 1.45,
+        height: 1.4,
       ),
       labelLarge: TextStyle(
         fontFamily: kodchasanFamily,
-        fontSize: 15,
+        fontSize: 13,
         fontWeight: FontWeight.w600,
       ),
     );
@@ -101,7 +101,7 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         titleTextStyle: TextStyle(
           fontFamily: kodchasanFamily,
-          fontSize: 19,
+          fontSize: 15.5,
           fontWeight: FontWeight.w700,
           color: inkBlack,
         ),
@@ -118,7 +118,7 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: pureWhite,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: border, width: 1.5),
@@ -136,17 +136,17 @@ class AppTheme {
         style: FilledButton.styleFrom(
           backgroundColor: coralOrange,
           foregroundColor: pureWhite,
-          minimumSize: const Size(0, 50),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
             side: const BorderSide(color: inkBlack, width: 1.5),
           ),
-          elevation: 3,
+          elevation: 2,
           shadowColor: inkBlack,
           textStyle: TextStyle(
             fontFamily: kodchasanFamily,
-            fontSize: 15,
+            fontSize: 13,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -155,10 +155,16 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: inkBlack,
           backgroundColor: pureWhite,
-          minimumSize: const Size(0, 48),
+          minimumSize: const Size(0, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           side: const BorderSide(color: inkBlack, width: 1.5),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: TextStyle(
+            fontFamily: kodchasanFamily,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
@@ -167,11 +173,11 @@ class AppTheme {
         indicatorColor: lavenderSoft,
         elevation: 6,
         shadowColor: inkBlack.withValues(alpha: 0.16),
-        height: 70,
+        height: 62,
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => TextStyle(
             fontFamily: kodchasanFamily,
-            fontSize: 12,
+            fontSize: 10.5,
             fontWeight: states.contains(WidgetState.selected)
                 ? FontWeight.w700
                 : FontWeight.w500,

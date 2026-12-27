@@ -108,4 +108,20 @@ test.describe("Enterprise Acceptance Audit Flows", () => {
     await page.getByRole("button", { name: "Close drawer" }).click();
     await page.getByRole("button", { name: "Sign out" }).click();
   });
+
+  test("Dummy Login button on /login authenticates Student without exposing password", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/login");
+    await expect(page.getByTestId("health-badge-core")).toContainText("CORE API · ONLINE");
+    await expect(page.locator("body")).not.toContainText("DemoPassword!2026");
+
+    const dummyBtn = page.getByTestId("dummy-login-button");
+    await expect(dummyBtn).toContainText("Dummy Login · Student");
+    await dummyBtn.click();
+
+    await expect(page.getByText(/STUDENT WORKSPACE/i)).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Sign out" }).click();
+  });
 });

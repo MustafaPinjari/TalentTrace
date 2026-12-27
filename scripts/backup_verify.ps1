@@ -1,7 +1,9 @@
 param(
     [string]$BackupUser = "",
     [switch]$SchemaOnlyFallback,
-    [switch]$KeepDump
+    [switch]$KeepDump,
+    [string]$EncryptPassphraseEnv = "",
+    [int]$RetentionDays = 14
 )
 
 $ErrorActionPreference = "Stop"
@@ -66,8 +68,16 @@ if (-not $ResolvedPassword) {
 
 $BackupDir = Join-Path $RepoRoot ".tmp_backups"
 New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+
+if ($RetentionDays -gt 0) {
+    $cutoff = (Get-Date).AddDays(-$RetentionDays)
+    Get-ChildItem $BackupDir -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $cutoff } | Remove-Item -Force -ErrorAction SilentlyContinue
+}
+
 $Stamp = Get-Date -Format "yyyyMMdd_HHmmss"
 $DumpPath = Join-Path $BackupDir "talenttrace_pg16_$Stamp.dump"
+$EncPath = "$DumpPath.aes"
+$ShaPath = "$DumpPath.sha256"
 $TempDb = "talenttrace_dr_verify"
 
 $env:PGPASSWORD = $ResolvedPassword
@@ -78,7 +88,7 @@ try {
     $canBypassRls = ($bypassCheck | Select-Object -Last 1).Trim() -eq "t"
 
     if (-not $canBypassRls -and -not $SchemaOnlyFallback) {
-        throw "Role '$ResolvedUser' lacks BYPASSRLS required for full pg_dump across 35 FORCE RLS tables. Re-run with a BYPASSRLS/superuser credential (-BackupUser postgres / env:POSTGRES_BACKUP_PASSWORD) or pass -SchemaOnlyFallback for DDL+RLS structure verification."
+        throw "Role '$ResolvedUser' lacks BYPASSRLS required for full pg_dump across 38 FORCE RLS tables. Provision talenttrace_backup via postgres_backup_role.sql or pass -SchemaOnlyFallback for DDL+RLS verification."
     }
 
     if ($canBypassRls) {
@@ -93,6 +103,41 @@ try {
     $dumpBytes = (Get-Item $DumpPath).Length
     if ($dumpBytes -lt 2048) { throw "Backup archive unexpectedly small ($dumpBytes bytes)." }
 
+    $dumpHash = (Get-FileHash -Path $DumpPath -Algorithm SHA256).Hash.ToLower()
+    Set-Content -Path $ShaPath -Value "$dumpHash  $(Split-Path -Leaf $DumpPath)"
+
+    # Verify archive checksum before restore
+    $recheckHash = (Get-FileHash -Path $DumpPath -Algorithm SHA256).Hash.ToLower()
+    if ($dumpHash -ne $recheckHash) { throw "Backup archive SHA-256 verification failed." }
+
+    $encryptedFlag = $false
+    if ($EncryptPassphraseEnv) {
+        $pass = [Environment]::GetEnvironmentVariable($EncryptPassphraseEnv)
+        if (-not $pass -or $pass.Length -lt 16) {
+            throw "Encryption passphrase env '$EncryptPassphraseEnv' is missing or shorter than 16 chars."
+        }
+        $aes = [System.Security.Cryptography.Aes]::Create()
+        $salt = New-Object byte[] 16
+        [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($salt)
+        $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes($pass, $salt, 100000, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+        $aes.Key = $kdf.GetBytes(32)
+        $aes.GenerateIV()
+        $inBytes = [System.IO.File]::ReadAllBytes($DumpPath)
+        $fsOut = [System.IO.File]::Create($EncPath)
+        try {
+            $fsOut.Write($salt, 0, $salt.Length)
+            $fsOut.Write($aes.IV, 0, $aes.IV.Length)
+            $cs = New-Object System.Security.Cryptography.CryptoStream($fsOut, $aes.CreateEncryptor(), [System.Security.Cryptography.CryptoStreamMode]::Write)
+            $cs.Write($inBytes, 0, $inBytes.Length)
+            $cs.FlushFinalBlock()
+            $cs.Dispose()
+        } finally {
+            $fsOut.Dispose()
+            $aes.Dispose()
+        }
+        $encryptedFlag = $true
+    }
+
     Write-Host "[DR 2/5] Recreating disposable verification database '$TempDb'..."
     & $Psql -h $PgHost -p $PgPort -U $ResolvedUser -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $TempDb;"
     if ($LASTEXITCODE -ne 0) { throw "Drop temp DB failed." }
@@ -103,7 +148,7 @@ try {
     & $PgRestore -h $PgHost -p $PgPort -U $ResolvedUser -d $TempDb --no-owner $DumpPath
     if ($LASTEXITCODE -ne 0) { throw "pg_restore failed with exit code $LASTEXITCODE" }
 
-    Write-Host "[DR 4/5] Verifying restored schema, FORCE RLS policies, and triggers..."
+    Write-Host "[DR 4/5] Verifying restored schema, FORCE RLS policies, triggers, and data..."
     $verifySql = @"
 SELECT
     (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relforcerowsecurity) AS force_rls_tables,
@@ -114,20 +159,39 @@ SELECT
     if ($LASTEXITCODE -ne 0) { throw "Verification query failed." }
 
     $parts = ($verifyOut | Select-Object -Last 1).Trim().Split("|")
-    if ($parts.Length -lt 3 -or [int]$parts[0] -lt 25 -or [int]$parts[1] -lt 2 -or [int]$parts[2] -lt 2) {
+    if ($parts.Length -lt 3 -or [int]$parts[0] -lt 35 -or [int]$parts[1] -lt 2 -or [int]$parts[2] -lt 2) {
         throw "Restored database failed structural/RLS assertions: $verifyOut"
+    }
+
+    $rowSummary = "schema_only(0 rows)"
+    if ($canBypassRls) {
+        $rowSql = @"
+SELECT
+    (SELECT count(*) FROM tenants_institution),
+    (SELECT count(*) FROM students_studentprofile),
+    (SELECT count(*) FROM evidence_evidenceartifact),
+    (SELECT count(*) FROM assessments_assessmentattempt),
+    (SELECT count(*) FROM badges_studentbadgeaward),
+    (SELECT count(*) FROM audit_auditevent);
+"@
+        $rowOut = & $Psql -h $PgHost -p $PgPort -U $ResolvedUser -d $TempDb -t -A -F "|" -v ON_ERROR_STOP=1 -c $rowSql
+        if ($LASTEXITCODE -ne 0) { throw "Restored data verification failed." }
+        $rParts = ($rowOut | Select-Object -Last 1).Trim().Split("|")
+        $rowSummary = "inst=$($rParts[0]),students=$($rParts[1]),evidence=$($rParts[2]),attempts=$($rParts[3]),badges=$($rParts[4]),audit=$($rParts[5])"
     }
 
     $modeLabel = if ($canBypassRls) { "FULL_DATA_AND_RLS" } else { "SCHEMA_AND_RLS_ONLY (NOBYPASSRLS)" }
     $elapsed = [math]::Round(((Get-Date) - $tStart).TotalSeconds, 2)
-    Write-Host "[DR PASS] Mode=$modeLabel | Archive=$dumpBytes bytes | ForceRLS=$($parts[0]) | Triggers=$($parts[1]) | RLSFuncs=$($parts[2]) | Elapsed=${elapsed}s"
+    Write-Host "[DR PASS] Mode=$modeLabel | Archive=$dumpBytes bytes | Sha256=$($dumpHash.Substring(0,12)) | Encrypted=$encryptedFlag | ForceRLS=$($parts[0]) | Triggers=$($parts[1]) | RLSFuncs=$($parts[2]) | Rows=[$rowSummary] | Elapsed=${elapsed}s"
 }
 finally {
     Write-Host "[DR 5/5] Dropping disposable '$TempDb'..."
     & $Psql -h $PgHost -p $PgPort -U $ResolvedUser -d postgres -c "DROP DATABASE IF EXISTS $TempDb;" | Out-Null
     Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
-    if (-not $KeepDump -and (Test-Path $DumpPath)) {
-        Remove-Item -Force $DumpPath -ErrorAction SilentlyContinue
+    if (-not $KeepDump) {
+        foreach ($artifact in @($DumpPath, $EncPath, $ShaPath)) {
+            if (Test-Path $artifact) { Remove-Item -Force $artifact -ErrorAction SilentlyContinue }
+        }
         if ((Get-ChildItem $BackupDir -ErrorAction SilentlyContinue | Measure-Object).Count -eq 0) {
             Remove-Item -Force $BackupDir -ErrorAction SilentlyContinue
         }

@@ -3,6 +3,9 @@ from datetime import timedelta
 import secrets
 
 from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.tokens import default_token_generator
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
@@ -475,3 +478,47 @@ class AcceptInstitutionInvitationView(APIView):
                 summary=f"Accepted invitation as {membership.role} for {membership.institution.code}",
             )
         return Response(MembershipSummarySerializer(membership).data, status=status.HTTP_200_OK)
+
+
+class PasswordRecoveryRequestView(APIView):
+    """Rate-limited password recovery boundary generating standard Django UID/token reset emails."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    @extend_schema(operation_id="v1_accounts_password_recovery_request")
+    def post(self, request):
+        from notifications.service import send_templated_email
+
+        email = (request.data.get("email") or "").strip().lower()
+        email_status = "skipped_invalid_email"
+        if email:
+            user = User.objects.filter(email=email, is_active=True).first()
+            email_status = "skipped_no_active_user"
+            if user is not None:
+                uid = urlsafe_base64_encode(force_bytes(user.pk))
+                token = default_token_generator.make_token(user)
+                reset_url = f"http://localhost:3000/login?uid={uid}&token={token}"
+                try:
+                    res = send_templated_email(
+                        recipient_email=user.email,
+                        subject="[TalentTrace] Password recovery request",
+                        template_key="password_recovery",
+                        context={
+                            "title": "Password Recovery Instructions",
+                            "body": "Use the one-time recovery link below to reset your TalentTrace password.",
+                            "action_url": reset_url,
+                        },
+                    )
+                    email_status = res["status"]
+                except Exception as exc:
+                    email_status = f"delivery_deferred:{exc.__class__.__name__}"
+
+        return Response(
+            {
+                "detail": "If an active account matches this email, recovery instructions have been queued.",
+                "email_status": email_status,
+            },
+            status=status.HTTP_200_OK,
+        )

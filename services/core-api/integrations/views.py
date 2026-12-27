@@ -454,16 +454,24 @@ class SISReconcileView(TenantScopedViewMixin, APIView):
     @extend_schema(operation_id="v1_sis_reconcile")
     def post(self, request, institution_id):
         from .models import SISConnectorConfig
-        from .sis_erp import fetch_sis_rest_records, parse_sis_csv, reconcile_sis_records
+        from .sis_erp import fetch_sis_rest_records, parse_sis_csv, parse_sis_xlsx, reconcile_sis_records
 
         membership = self.get_verified_membership()
         connector = SISConnectorConfig.objects.filter(institution_id=membership.institution_id).first()
-        apply_updates = bool(request.data.get("apply_updates", False))
+        apply_updates = str(request.data.get("apply_updates", False)).lower() in {"1", "true", "yes"}
         csv_text = request.data.get("csv_data")
         json_records = request.data.get("records")
+        uploaded = request.FILES.get("file")
 
         if isinstance(json_records, list):
             records = list(json_records)
+        elif uploaded is not None:
+            raw_bytes = uploaded.read()
+            fname = (uploaded.name or "").lower()
+            if fname.endswith(".xlsx"):
+                records = parse_sis_xlsx(raw_bytes)
+            else:
+                records = parse_sis_csv(raw_bytes.decode("utf-8", errors="replace"))
         elif isinstance(csv_text, str) and csv_text.strip():
             records = parse_sis_csv(csv_text)
         elif connector and connector.connector_type == SISConnectorConfig.ConnectorType.REST_JSON:
@@ -473,7 +481,7 @@ class SISReconcileView(TenantScopedViewMixin, APIView):
                 return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         else:
             return Response(
-                {"detail": "Provide csv_data, records list, or configure a REST SIS connector."},
+                {"detail": "Provide csv_data, file (.csv/.xlsx), records list, or configure a REST SIS connector."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

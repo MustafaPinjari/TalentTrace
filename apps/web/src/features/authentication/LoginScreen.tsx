@@ -23,7 +23,7 @@ import { Badge, Button, InlineAlert, Input } from "@/components/ui/Primitives";
 import { useServiceHealth } from "@/hooks/useServiceHealth";
 import { ApiClientError } from "@/lib/api-client";
 import { authService } from "@/services/talenttrace";
-import type { UserProfile } from "@/types/domain";
+import type { MembershipRole, UserProfile } from "@/types/domain";
 
 export const ROLE_EXPERIENCES = [
   {
@@ -148,6 +148,30 @@ export function LoginScreen({
     }
   }
 
+  async function handleDemoLogin(roleKey: MembershipRole) {
+    setSubmitting(true);
+    setError(null);
+    setNoticeBanner(null);
+    try {
+      const user = await authService.demoLogin(roleKey);
+      onAuthenticated(user);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        if (err.category === "offline" || err.category === "timeout") {
+          void refreshHealth();
+        }
+        setError(`${err.statusLabel} · ${err.message}`);
+      } else {
+        void refreshHealth();
+        setError("OFFLINE · Could not reach Core API on http://127.0.0.1:8000.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const demoDisabled = process.env.NEXT_PUBLIC_DISABLE_DEMO_LOGIN === "true";
+
   const activeRole =
     ROLE_EXPERIENCES.find((r) => r.key === selectedRoleKey) ?? ROLE_EXPERIENCES[0];
 
@@ -254,9 +278,24 @@ export function LoginScreen({
           <ArrowRight className="h-4 w-4" />
         </Button>
 
+        {!demoDisabled ? (
+          <Button
+            type="button"
+            variant="lavender"
+            size="lg"
+            disabled={submitting}
+            data-testid="dummy-login-button"
+            onClick={() => void handleDemoLogin(activeRole.key as MembershipRole)}
+            className="h-11 w-full text-sm"
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>Dummy Login · {activeRole.label}</span>
+          </Button>
+        ) : null}
+
         <p className="text-center text-xs text-[#6e6a68]">
-          Session-authenticated &amp; CSRF-protected · Membership and role are resolved
-          server-side per active tenant.
+          Session-authenticated &amp; CSRF-protected · Dummy Login connects using the
+          selected role perspective without typing a password.
         </p>
       </form>
     </div>

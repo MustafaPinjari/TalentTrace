@@ -269,6 +269,8 @@ EVIDENCE_GCS_BUCKET = env("EVIDENCE_GCS_BUCKET", default="")
 EVIDENCE_GCS_CREDENTIALS_FILE = env("EVIDENCE_GCS_CREDENTIALS_FILE", default="")
 CLAMAV_HOST = env("CLAMAV_HOST", default="")
 CLAMAV_PORT = env.int("CLAMAV_PORT", default=3310)
+EVIDENCE_REQUIRE_LIVE_AV = env.bool("EVIDENCE_REQUIRE_LIVE_AV", default=False)
+TALENTTRACE_DISABLE_DEMO_LOGIN = env.bool("TALENTTRACE_DISABLE_DEMO_LOGIN", default=False)
 
 # Enterprise identity, billing, push, and ERP boundaries (Phase 4C/4D)
 TOTP_ISSUER = env("TOTP_ISSUER", default="TalentTrace")

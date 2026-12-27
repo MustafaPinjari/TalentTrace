@@ -506,11 +506,11 @@ class MobileApiRepository {
   }) async {
     await ensureCsrf();
     await _dio.post<Map<String, dynamic>>(
-      '/tenants/institutions/$institutionId/competencies/$competencyId/verify/',
+      '/tenants/institutions/$institutionId/competencies/$competencyId/review/',
       data: {
         'verification_state': verificationState,
         'verified_level': verifiedLevel,
-        'notes': notes,
+        'rationale': notes,
       },
       options: Options(headers: {'X-Institution-Id': institutionId}),
     );
@@ -523,9 +523,10 @@ class MobileApiRepository {
     String notes = '',
   }) async {
     await ensureCsrf();
+    final reason = notes.trim().length >= 3 ? notes.trim() : 'Officer decision recorded';
     await _dio.post<Map<String, dynamic>>(
-      '/tenants/institutions/$institutionId/placements/applications/$applicationId/decide/',
-      data: {'human_decision': humanDecision, 'notes': notes},
+      '/tenants/institutions/$institutionId/placements/applications/$applicationId/decision/',
+      data: {'human_decision': humanDecision, 'decision_reason': reason},
       options: Options(headers: {'X-Institution-Id': institutionId}),
     );
   }

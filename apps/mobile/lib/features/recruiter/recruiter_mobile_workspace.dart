@@ -98,7 +98,7 @@ class _RecruiterMobileWorkspaceState
       appBar: AppBar(
         title: Row(
           children: [
-            const TalentTraceMark(size: 30),
+            const TalentTraceMark(size: 26),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -127,7 +127,7 @@ class _RecruiterMobileWorkspaceState
               TalentTraceInkCard(
                 backgroundColor: AppTheme.lavenderSoft,
                 padding: const EdgeInsets.all(12),
-                child: Text(_statusMessage!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                child: Text(_statusMessage!, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
               ),
               const SizedBox(height: 12),
             ],
@@ -161,7 +161,7 @@ class _RecruiterMobileWorkspaceState
       children: [
         const TalentTraceBrandBadge(label: 'CONSENT-SCOPED TALENT'),
         const SizedBox(height: 8),
-        const Text('Verified Campus Pipeline', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const Text('Verified Campus Pipeline', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
         GridView.count(
           crossAxisCount: 2,
@@ -189,9 +189,9 @@ class _RecruiterMobileWorkspaceState
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.textSecondary)),
+          Text(label, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppTheme.textSecondary)),
           const SizedBox(height: 4),
-          Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.inkBlack)),
+          Text(value, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.inkBlack)),
         ],
       ),
     );
@@ -201,7 +201,7 @@ class _RecruiterMobileWorkspaceState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Assigned Placement Drives', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Assigned Placement Drives', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         ..._drives.map(
           (d) => Card(
@@ -221,7 +221,7 @@ class _RecruiterMobileWorkspaceState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Consented Candidate Dossiers', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Consented Candidate Dossiers', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         ..._candidates.map(
           (c) => Card(
@@ -241,7 +241,7 @@ class _RecruiterMobileWorkspaceState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Hiring Progression', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Hiring Progression', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         ..._interviews.map(
           (iv) => Card(
@@ -269,7 +269,7 @@ class _RecruiterMobileWorkspaceState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Recruiter Activity Feed', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('Recruiter Activity Feed', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
         ..._notifications.map(
           (n) => Card(

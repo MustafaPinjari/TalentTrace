@@ -600,10 +600,14 @@ class EvidenceDownloadView(TenantScopedViewMixin, APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        if artifact.scan_status == "quarantined":
+        if artifact.scan_status in {"quarantined", "scanner_unavailable"}:
             return Response(
                 {
-                    "detail": "Attachment is quarantined by malware/signature scanner and cannot be downloaded.",
+                    "detail": (
+                        "Attachment is quarantined by malware/signature scanner and cannot be downloaded."
+                        if artifact.scan_status == "quarantined"
+                        else "Malware scanner unavailable; attachment held unapproved and cannot be downloaded."
+                    ),
                     "scan_engine": artifact.scan_engine,
                 },
                 status=423,
@@ -789,6 +793,16 @@ class EvidenceVerifyView(TenantScopedViewMixin, APIView):
         serializer = EvidenceVerifySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         new_status = serializer.validated_data["verification_status"]
+        if new_status == EvidenceArtifact.VerificationStatus.VERIFIED and artifact.scan_status in {
+            "quarantined",
+            "scanner_unavailable",
+        }:
+            return Response(
+                {
+                    "detail": f"Cannot verify evidence while malware scan status is '{artifact.scan_status}'.",
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         notes = serializer.validated_data["notes"]
         rejection_reason = serializer.validated_data["rejection_reason"]
 
@@ -864,9 +878,9 @@ class EvidenceSignedUrlView(TenantScopedViewMixin, APIView):
         )
         self.check_object_permissions(request, artifact)
         _assert_recruiter_evidence_allowed(membership, artifact)
-        if artifact.scan_status == "quarantined":
+        if artifact.scan_status in {"quarantined", "scanner_unavailable"}:
             return Response(
-                {"detail": "Quarantined attachments cannot be issued signed download links."},
+                {"detail": f"Attachments with scan status '{artifact.scan_status}' cannot be issued signed download links."},
                 status=423,
             )
         if not artifact.attachment or not artifact.attachment.name:

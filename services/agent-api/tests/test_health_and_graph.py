@@ -310,6 +310,68 @@ def approve_order(institution_id, order_id):
         self.assertIsNone(data)
         self.assertEqual(mode, "deterministic_dev_adapter")
 
+    def test_placeholder_key_rejected_and_http_403_diagnosed_without_leaking_secrets(self) -> None:
+        import httpx as _httpx
+        from unittest.mock import patch
+        from app.services.llm_provider import LLMProviderClient, assess_api_key_hygiene
+
+        ok_ph, reason_ph = assess_api_key_hygiene("replace-with-real-api-key")
+        self.assertFalse(ok_ph)
+        self.assertIn("placeholder_key_rejected", reason_ph)
+
+        diag_res = self.client.get("/api/v1/orchestration/provider-health")
+        self.assertEqual(diag_res.status_code, 200)
+        self.assertEqual(diag_res.json()["inference_mode"], "deterministic_dev_adapter")
+        self.assertFalse(diag_res.json()["key_valid_format"])
+
+        def _forbidden_handler(request: _httpx.Request) -> _httpx.Response:
+            return _httpx.Response(403, json={"error": {"message": "Invalid API key"}})
+
+        mock_client = _httpx.Client(transport=_httpx.MockTransport(_forbidden_handler))
+        client_inst = LLMProviderClient(timeout_seconds=1.0, max_retries=0)
+        secret_sample = "sk-live-secret-999999999999"
+        with patch.object(client_inst.settings, "llm_api_key", secret_sample):
+            data, mode = client_inst.complete_json(
+                system_prompt="s",
+                user_prompt="u",
+                required_keys=["title"],
+                correlation_id="corr-403",
+                http_client=mock_client,
+            )
+        self.assertIsNone(data)
+        self.assertEqual(mode, "deterministic_dev_adapter")
+        diag = client_inst.provider_diagnostics()
+        self.assertEqual(diag["last_error_code"], "http_403")
+        self.assertNotIn(secret_sample, str(diag))
+
+    def test_live_provider_timeout_falls_back_cleanly_and_exposes_config(self) -> None:
+        import httpx as _httpx
+        from unittest.mock import patch
+        from app.services.llm_provider import LLMProviderClient
+
+        diag_res = self.client.get("/api/v1/orchestration/provider-health")
+        self.assertEqual(diag_res.status_code, 200)
+        body = diag_res.json()
+        for key in ("provider", "model", "base_url", "prompt_version", "inference_mode", "key_valid_format"):
+            self.assertIn(key, body)
+
+        def _timeout_handler(request: _httpx.Request) -> _httpx.Response:
+            raise _httpx.ReadTimeout("Simulated upstream LLM timeout")
+
+        mock_client = _httpx.Client(transport=_httpx.MockTransport(_timeout_handler))
+        client_inst = LLMProviderClient(timeout_seconds=0.5, max_retries=0)
+        with patch.object(client_inst.settings, "llm_api_key", "sk-live-timeout-sample-123456"):
+            data, mode = client_inst.complete_json(
+                system_prompt="s",
+                user_prompt="u",
+                required_keys=["title"],
+                correlation_id="corr-timeout",
+                http_client=mock_client,
+            )
+        self.assertIsNone(data)
+        self.assertEqual(mode, "deterministic_dev_adapter")
+        self.assertTrue(bool(client_inst.provider_diagnostics()["last_error_code"]))
+
 
 if __name__ == "__main__":
     unittest.main()

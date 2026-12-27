@@ -104,6 +104,11 @@ def health_check() -> HealthResponse:
     )
 
 
+@router.get("/api/v1/orchestration/provider-health", tags=["Orchestration"])
+def get_provider_health() -> dict[str, Any]:
+    return llm_provider.provider_diagnostics()
+
+
 @router.get(
     "/api/v1/orchestration/graph",
     response_model=GraphMetadataResponse,

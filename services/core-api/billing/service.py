@@ -95,14 +95,22 @@ def check_quota(institution, metric: str, increment: int = 1) -> tuple[bool, dic
         "storage_bytes": (meter.storage_bytes, plan.max_storage_mb * 1024 * 1024),
     }
     current, limit = limits.get(metric, (0, 10**9))
-    status_ok = sub.status in {
-        TenantSubscription.Status.TRIAL,
-        TenantSubscription.Status.ACTIVE,
-    }
+    now = timezone.now()
+    is_expired = bool(sub.current_period_end and now > sub.current_period_end)
+    status_ok = (
+        sub.status
+        in {
+            TenantSubscription.Status.TRIAL,
+            TenantSubscription.Status.ACTIVE,
+        }
+        and not is_expired
+    )
     within_limit = (current + max(0, increment)) <= limit
     allowed = status_ok and within_limit
     reason = ""
-    if not status_ok:
+    if is_expired:
+        reason = "Institution subscription period has expired; renew subscription to resume write operations."
+    elif not status_ok:
         reason = f"Institution subscription is {sub.status}; upgrade or settle billing to resume write operations."
     elif not within_limit:
         reason = f"Monthly/plan quota exceeded for '{metric}' ({current}/{limit} on plan '{plan.code}')."
@@ -112,6 +120,7 @@ def check_quota(institution, metric: str, increment: int = 1) -> tuple[bool, dic
         "limit": limit,
         "plan": plan.code,
         "subscription_status": sub.status,
+        "expired": is_expired,
         "reason": reason,
     }
 

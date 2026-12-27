@@ -181,7 +181,7 @@ class _StudentMobileWorkspaceState
                 const Text(
                   'Submit Evidence Artifact',
                   style: TextStyle(
-                    fontSize: 19,
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.inkBlack,
                   ),
@@ -295,7 +295,7 @@ class _StudentMobileWorkspaceState
             children: [
               const Text(
                 'Notifications Feed',
-                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 12),
               if (_notifications.isEmpty)
@@ -314,7 +314,7 @@ class _StudentMobileWorkspaceState
                               children: [
                                 Text(n.title, style: const TextStyle(fontWeight: FontWeight.w700)),
                                 const SizedBox(height: 4),
-                                Text(n.body, style: const TextStyle(fontSize: 13)),
+                                Text(n.body, style: const TextStyle(fontSize: 11.5)),
                               ],
                             ),
                           ),
@@ -379,7 +379,7 @@ class _StudentMobileWorkspaceState
           children: [
             const Text(
               'Claim Skill & Trigger Verification',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -496,7 +496,7 @@ class _StudentMobileWorkspaceState
               children: [
                 Text(
                   currentAttempt.assessmentTitle,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
                 ...currentAttempt.questionSnapshot.map(
@@ -506,7 +506,7 @@ class _StudentMobileWorkspaceState
                       backgroundColor: AppTheme.lavenderSoft,
                       child: Text(
                         '${q['title'] ?? 'Question'}: ${q['prompt'] ?? ''}',
-                        style: const TextStyle(fontSize: 13),
+                        style: const TextStyle(fontSize: 11.5),
                       ),
                     ),
                   ),
@@ -566,7 +566,7 @@ class _StudentMobileWorkspaceState
                   const SizedBox(height: 8),
                   Text(
                     (currentAttempt.codeDefenseQuestions.first['question'] ?? '').toString(),
-                    style: const TextStyle(fontSize: 13),
+                    style: const TextStyle(fontSize: 11.5),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -620,7 +620,7 @@ class _StudentMobileWorkspaceState
       appBar: AppBar(
         title: Row(
           children: [
-            const TalentTraceMark(size: 30),
+            const TalentTraceMark(size: 26),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -701,7 +701,7 @@ class _StudentMobileWorkspaceState
               Text(
                 membership.institutionName,
                 style: const TextStyle(
-                  fontSize: 20,
+                  fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: AppTheme.inkBlack,
                 ),
@@ -709,7 +709,7 @@ class _StudentMobileWorkspaceState
               const SizedBox(height: 4),
               Text(
                 '${user.fullName.isEmpty ? user.email : user.fullName} · Student',
-                style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary),
+                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
               ),
               if (user.memberships.length > 1) ...[
                 const SizedBox(height: 14),
@@ -751,7 +751,7 @@ class _StudentMobileWorkspaceState
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
               _statusMessage!,
-              style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+              style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
             ),
           ),
         Wrap(
@@ -765,11 +765,11 @@ class _StudentMobileWorkspaceState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Evidence Artifacts', style: TextStyle(fontSize: 12)),
+                    const Text('Evidence Artifacts', style: TextStyle(fontSize: 10.5)),
                     const SizedBox(height: 6),
                     Text(
                       '${metrics['evidence_total'] ?? _evidence.length}',
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
@@ -783,11 +783,11 @@ class _StudentMobileWorkspaceState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Verified Skills', style: TextStyle(fontSize: 12)),
+                    const Text('Verified Skills', style: TextStyle(fontSize: 10.5)),
                     const SizedBox(height: 6),
                     Text(
                       '${metrics['skills_verified'] ?? 0} / ${metrics['skills_total'] ?? _competencies.length}',
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
@@ -817,7 +817,7 @@ class _StudentMobileWorkspaceState
         const Text(
           'Granted Server Permission Codes',
           style: TextStyle(
-            fontSize: 16,
+            fontSize: 13.5,
             fontWeight: FontWeight.w700,
             color: AppTheme.inkBlack,
           ),
@@ -831,7 +831,7 @@ class _StudentMobileWorkspaceState
                 (code) => Chip(
                   backgroundColor: AppTheme.pureWhite,
                   side: const BorderSide(color: AppTheme.border),
-                  label: Text(code, style: const TextStyle(fontSize: 12)),
+                  label: Text(code, style: const TextStyle(fontSize: 10.5)),
                 ),
               )
               .toList(),
@@ -860,7 +860,7 @@ class _StudentMobileWorkspaceState
                       ? 'Recruiter Consent Active'
                       : 'Private Dossier (Hidden from Recruiters)',
                   style: const TextStyle(
-                    fontSize: 17,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: AppTheme.inkBlack,
                   ),
@@ -937,7 +937,7 @@ class _StudentMobileWorkspaceState
           children: [
             Text(
               heading,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -970,7 +970,7 @@ class _StudentMobileWorkspaceState
                             Text(
                               aw.badgeName,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
                             ),
                             const SizedBox(height: 4),
                             TalentTraceBrandBadge(label: aw.rarity),
@@ -1010,7 +1010,7 @@ class _StudentMobileWorkspaceState
                             Text(
                               item.definition.name,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
                             ),
                             const SizedBox(height: 6),
                             LinearProgressIndicator(
@@ -1021,7 +1021,7 @@ class _StudentMobileWorkspaceState
                             const SizedBox(height: 4),
                             Text(
                               'Locked · ${item.progressPercent}%',
-                              style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                              style: const TextStyle(fontSize: 10, color: AppTheme.textMuted),
                             ),
                           ],
                         ),
@@ -1044,7 +1044,7 @@ class _StudentMobileWorkspaceState
           children: [
             const Text(
               'Achievement Badges',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
             ),
             TalentTraceBrandBadge(label: '${earned.length} Earned'),
           ],
@@ -1092,9 +1092,9 @@ class _StudentMobileWorkspaceState
                 ),
               ),
               const SizedBox(height: 12),
-              Text(name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+              Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
-              Text(description, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14)),
+              Text(description, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 12),
               TalentTraceInkCard(
                 child: Column(
@@ -1102,18 +1102,18 @@ class _StudentMobileWorkspaceState
                   children: [
                     const Text('Unlock Requirements', style: TextStyle(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
-                    Text(criteria, style: const TextStyle(fontSize: 13)),
+                    Text(criteria, style: const TextStyle(fontSize: 11.5)),
                     if (earned && (awardReason ?? '').isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      Text('Verified: $awardReason', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      Text('Verified: $awardReason', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600)),
                     ],
                     if (earned && (verificationCode ?? '').isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      Text('Proof Code: $verificationCode', style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                      Text('Proof Code: $verificationCode', style: const TextStyle(fontSize: 10, color: AppTheme.textMuted)),
                     ],
                     if (!earned) ...[
                       const SizedBox(height: 8),
-                      Text('Progress ($progressPercent%): $progressDetail', style: const TextStyle(fontSize: 12)),
+                      Text('Progress ($progressPercent%): $progressDetail', style: const TextStyle(fontSize: 10.5)),
                     ],
                   ],
                 ),
@@ -1155,7 +1155,7 @@ class _StudentMobileWorkspaceState
                           child: Text(
                             '${ev.title} (v${ev.version})',
                             style: const TextStyle(
-                              fontSize: 16,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w700,
                               color: AppTheme.inkBlack,
                             ),
@@ -1165,12 +1165,12 @@ class _StudentMobileWorkspaceState
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Text(ev.summary, style: const TextStyle(fontSize: 14)),
+                    Text(ev.summary, style: const TextStyle(fontSize: 12)),
                     if (ev.fingerprint.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Text(
                         'sha256:${ev.fingerprint.substring(0, ev.fingerprint.length > 16 ? 16 : ev.fingerprint.length)}...',
-                        style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                        style: const TextStyle(fontSize: 10.5, color: AppTheme.textMuted),
                       ),
                     ],
                   ],
@@ -1194,7 +1194,7 @@ class _StudentMobileWorkspaceState
         const SizedBox(height: 16),
         const Text(
           'Skill Competency Matrix',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 10),
         if (_competencies.isEmpty)
@@ -1216,7 +1216,7 @@ class _StudentMobileWorkspaceState
                         Text(
                           c.skillName,
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: 13.5,
                             fontWeight: FontWeight.w700,
                             color: AppTheme.inkBlack,
                           ),
@@ -1233,7 +1233,7 @@ class _StudentMobileWorkspaceState
                     const SizedBox(height: 6),
                     Text(
                       'Confidence: ${c.confidenceScore}% · ${c.evidenceCount} artifact(s)',
-                      style: const TextStyle(fontSize: 13),
+                      style: const TextStyle(fontSize: 11.5),
                     ),
                   ],
                 ),
@@ -1243,7 +1243,7 @@ class _StudentMobileWorkspaceState
         const SizedBox(height: 14),
         const Text(
           'Randomized Verification Challenges',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 10),
         if (_assignments.isEmpty)
@@ -1265,7 +1265,7 @@ class _StudentMobileWorkspaceState
                       children: [
                         Text(
                           a.targetSkill,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                         ),
                         TalentTraceBrandBadge(label: a.status),
                       ],
@@ -1273,7 +1273,7 @@ class _StudentMobileWorkspaceState
                     const SizedBox(height: 6),
                     Text(
                       'Difficulty: ${a.difficulty} · Attempts: ${a.attemptsUsed}/${a.maxAttempts} · Limit: ${(a.timeLimitSeconds / 60).round()}m',
-                      style: const TextStyle(fontSize: 13),
+                      style: const TextStyle(fontSize: 11.5),
                     ),
                     if (a.attemptsUsed < a.maxAttempts) ...[
                       const SizedBox(height: 10),
@@ -1297,7 +1297,7 @@ class _StudentMobileWorkspaceState
       children: [
         const Text(
           'Open Campus Drives',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 10),
         if (_drives.isEmpty)
@@ -1313,7 +1313,7 @@ class _StudentMobileWorkspaceState
                   children: [
                     Text(
                       '${d.companyName} — ${d.roleTitle}',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 4),
                     Text('Min CGPA ${d.minCgpa} · ${d.packageLpa} · ${d.location}'),
@@ -1355,7 +1355,7 @@ class _StudentMobileWorkspaceState
         const SizedBox(height: 18),
         const Text(
           'Application Tracker',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 10),
         if (_applications.isEmpty)
@@ -1384,7 +1384,7 @@ class _StudentMobileWorkspaceState
         const SizedBox(height: 18),
         const Text(
           'Interview Schedule',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 10),
         if (_interviews.isEmpty)
@@ -1409,7 +1409,7 @@ class _StudentMobileWorkspaceState
         const SizedBox(height: 18),
         const Text(
           'Placement Offers',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 10),
         if (_offers.isEmpty)

@@ -1,4 +1,4 @@
-import { apiDownload, apiRequest } from "@/lib/api-client";
+import { ApiClientError, apiDownload, apiRequest } from "@/lib/api-client";
 import type {
   AssessmentAssignment,
   AssessmentAttempt,
@@ -120,6 +120,40 @@ export const authService = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }),
+  demoLogin: async (role: MembershipRole): Promise<UserProfile> => {
+    let res: Response;
+    try {
+      res = await fetch("/api/demo-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ role }),
+      });
+    } catch {
+      throw new ApiClientError(
+        "Core API is unreachable on http://127.0.0.1:8000.",
+        0,
+        undefined,
+        "offline",
+        "OFFLINE",
+      );
+    }
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail =
+        typeof (payload as Record<string, unknown>)?.detail === "string"
+          ? ((payload as Record<string, unknown>).detail as string)
+          : `Dummy login failed (${res.status})`;
+      throw new ApiClientError(
+        detail,
+        res.status,
+        payload,
+        res.status >= 502 ? "offline" : "authentication_failed",
+        res.status >= 502 ? "OFFLINE" : "AUTHENTICATION FAILED",
+      );
+    }
+    return payload as UserProfile;
+  },
   logout: () =>
     apiRequest<{ detail: string }>("/accounts/logout/", { method: "POST" }),
   me: () => apiRequest<UserProfile>("/accounts/me/"),
@@ -663,6 +697,8 @@ export const tenantService = {
     interviewId: string,
     payload: Partial<{
       status: string;
+      scheduled_at: string;
+      location_or_link: string;
       technical_score: number;
       recommendation: string;
       feedback: string;

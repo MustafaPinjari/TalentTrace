@@ -252,3 +252,71 @@ class AssessmentRunnerSecurityTests(unittest.TestCase):
         )
         self.assertEqual(res_err["status"], "failed")
         self.assertEqual(res_err["tests_failed"], 1)
+
+    def test_adversarial_oom_output_flood_traversal_and_host_execution_refusal(self) -> None:
+        # 1. Host execution NEVER invokes subprocess when Docker is unavailable
+        called = {"flag": False}
+
+        def _never_run(*args, **kwargs):
+            called["flag"] = True
+            return subprocess.CompletedProcess(args[0], 0, stdout="", stderr="")
+
+        env_host = _make_envelope()
+        sig_host = sign_envelope(env_host, self.cfg.signing_key)
+        res_host, _ = execute_assessment_job(
+            envelope=env_host,
+            signature=sig_host,
+            files={"solution.py": "print('escape')"},
+            docker_available_fn=lambda: False,
+            run_command_fn=_never_run,
+        )
+        self.assertFalse(called["flag"])
+        self.assertEqual(res_host["status"], "runner_error")
+        self.assertIn("refused", res_host["sanitized_summary"].lower())
+
+        # 2. Memory OOM (SIGKILL 137) mapped strictly to memory_exceeded
+        res_oom, _ = execute_assessment_job(
+            envelope=env_host,
+            signature=sig_host,
+            files={"solution.py": "x = [0] * 10**9"},
+            docker_available_fn=lambda: True,
+            run_command_fn=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 137, stdout="", stderr="Killed"),
+        )
+        self.assertEqual(res_oom["status"], "memory_exceeded")
+
+        # 3. Excessive stdout flood safely truncated to max_output_bytes
+        flood = "X" * 32768
+        res_flood, _ = execute_assessment_job(
+            envelope=env_host,
+            signature=sig_host,
+            files={"solution.py": "while True: print('X')"},
+            settings=self.cfg,
+            docker_available_fn=lambda: True,
+            run_command_fn=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=flood, stderr=""),
+        )
+        self.assertLessEqual(len(res_flood["sanitized_summary"].encode("utf-8")), self.cfg.max_output_bytes + 64)
+
+        # 4. Path traversal submission filename rejected
+        with self.assertRaises(ValueError):
+            execute_assessment_job(
+                envelope=env_host,
+                signature=sig_host,
+                files={"../../outside.py": "evil"},
+                docker_available_fn=lambda: True,
+                run_command_fn=_never_run,
+            )
+
+        # 5. Tampered signature or invalid runtime rejected via API endpoint
+        bad_resp = self.client.post(
+            "/api/v1/jobs/execute",
+            json={"envelope": env_host, "files": {"solution.py": "pass"}},
+            headers={"X-Runner-Signature": "0" * 64},
+        )
+        self.assertEqual(bad_resp.status_code, 403)
+        bad_rt = {**env_host, "runtime": "ruby-3.3"}
+        bad_rt_resp = self.client.post(
+            "/api/v1/jobs/execute",
+            json={"envelope": bad_rt, "files": {}},
+            headers={"X-Runner-Signature": sign_envelope(bad_rt, self.cfg.signing_key)},
+        )
+        self.assertEqual(bad_rt_resp.status_code, 403)
