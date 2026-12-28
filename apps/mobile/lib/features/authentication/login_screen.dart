@@ -64,17 +64,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             const SizedBox(height: 12),
             TalentTraceInkCard(
               backgroundColor: AppTheme.lavenderSoft,
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TalentTraceBrandBadge(
+                  const TalentTraceBrandBadge(
                     label: 'Verified Competency Workspace',
                     backgroundColor: AppTheme.sunshineYellow,
                     textColor: AppTheme.inkBlack,
                     borderColor: AppTheme.inkBlack,
                   ),
-                  SizedBox(height: 8),
-                  Text(
+                  const SizedBox(height: 8),
+                  const Text(
                     AppConfig.tagline,
                     style: TextStyle(
                       fontSize: 18,
@@ -83,10 +83,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       color: AppTheme.inkBlack,
                     ),
                   ),
-                  SizedBox(height: 6),
+                  const SizedBox(height: 6),
                   Text(
-                    'Sign in with your institutional account or use Dummy Login to explore role-scoped workflows.',
-                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                    AppConfig.isDemoEnabled
+                        ? 'Sign in with your institutional account or use Dummy Login to explore role-scoped workflows.'
+                        : 'Sign in with your verified institutional email and password.',
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                   ),
                 ],
               ),
@@ -143,7 +145,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               : (_) {
                                   setState(() {
                                     _selectedRole = r.role;
-                                    _emailController.text = r.email;
+                                    if (AppConfig.isDemoEnabled) {
+                                      _emailController.text = r.email;
+                                    }
                                   });
                                 },
                         ),
@@ -194,32 +198,35 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       child: Text(isLoading ? 'Signing in...' : 'Sign In'),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 42,
-                    child: OutlinedButton.icon(
-                      key: const Key('dummy-login-button'),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: AppTheme.lavenderSoft,
-                        foregroundColor: AppTheme.inkBlack,
+                  if (AppConfig.isDemoEnabled) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 42,
+                      child: OutlinedButton.icon(
+                        key: const Key('dummy-login-button'),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: AppTheme.lavenderSoft,
+                          foregroundColor: AppTheme.inkBlack,
+                        ),
+                        onPressed: isLoading
+                            ? null
+                            : () {
+                                final user = MobileDemoData.userForRole(_selectedRole);
+                                ref
+                                    .read(authControllerProvider.notifier)
+                                    .enterDemoRole(user);
+                              },
+                        icon: const Icon(Icons.bolt_rounded, size: 17, color: AppTheme.coralOrange),
+                        label: Text('Dummy Login · $_selectedRoleLabel'),
                       ),
-                      onPressed: isLoading
-                          ? null
-                          : () {
-                              final user = MobileDemoData.userForRole(_selectedRole);
-                              ref
-                                  .read(authControllerProvider.notifier)
-                                  .enterDemoRole(user);
-                            },
-                      icon: const Icon(Icons.bolt_rounded, size: 17, color: AppTheme.coralOrange),
-                      label: Text('Dummy Login · $_selectedRoleLabel'),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
-            const SizedBox(height: 14),
-            TalentTraceInkCard(
+            if (AppConfig.isDemoEnabled) ...[
+              const SizedBox(height: 14),
+              TalentTraceInkCard(
               backgroundColor: AppTheme.yellowSoft,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -284,6 +291,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ],
               ),
             ),
+            ],
           ],
         ),
       ),

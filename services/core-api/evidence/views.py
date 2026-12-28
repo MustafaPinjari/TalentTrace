@@ -302,12 +302,13 @@ class EvidenceDetailView(TenantScopedViewMixin, APIView):
             return [IsAuthenticated(), HasPermissionCode.for_code("evidence.submit")()]
         return [IsAuthenticated(), HasPermissionCode.for_code("evidence.view")()]
 
-    def _get_artifact(self, request, evidence_id) -> EvidenceArtifact:
+    def _get_artifact(self, request, membership, evidence_id) -> EvidenceArtifact:
         artifact = get_object_or_404(
             EvidenceArtifact.objects.select_related(
                 "student", "student__user", "institution", "verified_by"
             ),
             id=evidence_id,
+            institution_id=membership.institution_id,
         )
         self.check_object_permissions(request, artifact)
         return artifact
@@ -318,7 +319,7 @@ class EvidenceDetailView(TenantScopedViewMixin, APIView):
     )
     def get(self, request, institution_id, evidence_id):
         membership = self.get_verified_membership()
-        artifact = self._get_artifact(request, evidence_id)
+        artifact = self._get_artifact(request, membership, evidence_id)
         _assert_recruiter_evidence_allowed(membership, artifact)
         return Response(self.serializer_class(artifact).data)
 
@@ -329,7 +330,7 @@ class EvidenceDetailView(TenantScopedViewMixin, APIView):
     )
     def patch(self, request, institution_id, evidence_id):
         membership = self.get_verified_membership()
-        artifact = self._get_artifact(request, evidence_id)
+        artifact = self._get_artifact(request, membership, evidence_id)
         if artifact.user_id != request.user.id:
             raise PermissionDenied("Only the owning student can modify this evidence artifact.")
         if artifact.is_archived:
@@ -371,6 +372,16 @@ class EvidenceDetailView(TenantScopedViewMixin, APIView):
                 setattr(artifact, field, value)
             artifact.save()
 
+            if "attachment" in validated:
+                if artifact.attachment:
+                    from .malware import scan_evidence_artifact_or_revision
+
+                    scan_evidence_artifact_or_revision(artifact)
+                else:
+                    artifact.scan_status = "clean"
+                    artifact.scan_engine = "no_attachment"
+                    artifact.save(update_fields=["scan_status", "scan_engine", "updated_at"])
+
             if "claimed_skills" in validated:
                 _sync_claimed_skills_to_competencies(
                     institution=membership.institution,
@@ -399,7 +410,7 @@ class EvidenceDetailView(TenantScopedViewMixin, APIView):
     )
     def delete(self, request, institution_id, evidence_id):
         membership = self.get_verified_membership()
-        artifact = self._get_artifact(request, evidence_id)
+        artifact = self._get_artifact(request, membership, evidence_id)
         if artifact.user_id != request.user.id:
             raise PermissionDenied("Only the owning student can archive this evidence artifact.")
         if artifact.verification_status == EvidenceArtifact.VerificationStatus.VERIFIED:
@@ -440,6 +451,7 @@ class EvidenceResubmitView(TenantScopedViewMixin, APIView):
         artifact = get_object_or_404(
             EvidenceArtifact.objects.select_related("student", "student__user", "institution"),
             id=evidence_id,
+            institution_id=membership.institution_id,
         )
         self.check_object_permissions(request, artifact)
         if artifact.user_id != request.user.id:
@@ -528,6 +540,7 @@ class EvidenceRevisionListView(TenantScopedViewMixin, APIView):
         artifact = get_object_or_404(
             EvidenceArtifact.objects.select_related("student", "student__user"),
             id=evidence_id,
+            institution_id=membership.institution_id,
         )
         self.check_object_permissions(request, artifact)
         _assert_recruiter_evidence_allowed(membership, artifact)
@@ -558,6 +571,7 @@ class EvidenceDownloadView(TenantScopedViewMixin, APIView):
         artifact = get_object_or_404(
             EvidenceArtifact.objects.select_related("student", "student__user", "institution"),
             id=evidence_id,
+            institution_id=membership.institution_id,
         )
         self.check_object_permissions(request, artifact)
         _assert_recruiter_evidence_allowed(membership, artifact)
@@ -613,6 +627,31 @@ class EvidenceDownloadView(TenantScopedViewMixin, APIView):
                 status=423,
             )
 
+        if target_sha and artifact.storage_backend != "s3":
+            from .storage import verify_file_sha256_matches
+
+            try:
+                sha_ok, actual_sha = verify_file_sha256_matches(target_file, target_sha)
+            except FileNotFoundError:
+                return Response(
+                    {"detail": "Attachment file is unavailable on storage."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            if not sha_ok:
+                AuditEvent.record(
+                    institution=membership.institution,
+                    actor=request.user,
+                    action="evidence.integrity_mismatch",
+                    entity_type="EvidenceArtifact",
+                    entity_id=str(artifact.id),
+                    summary=f"Blocked download of '{artifact.title}' (v{resolved_version}) due to SHA-256 mismatch",
+                    payload={"expected_sha256": target_sha, "actual_sha256": actual_sha, "version": resolved_version},
+                )
+                return Response(
+                    {"detail": "Integrity verification failed: stored attachment SHA-256 mismatch."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
         try:
             file_handle = target_file.storage.open(target_file.name, "rb")
         except FileNotFoundError:
@@ -659,6 +698,7 @@ class EvidenceAnalyzeView(TenantScopedViewMixin, APIView):
         artifact = get_object_or_404(
             EvidenceArtifact.objects.select_related("student", "student__user"),
             id=evidence_id,
+            institution_id=membership.institution_id,
         )
         self.check_object_permissions(request, artifact)
         if artifact.is_archived:
@@ -782,6 +822,7 @@ class EvidenceVerifyView(TenantScopedViewMixin, APIView):
         artifact = get_object_or_404(
             EvidenceArtifact.objects.select_related("student", "student__user"),
             id=evidence_id,
+            institution_id=membership.institution_id,
         )
         self.check_object_permissions(request, artifact)
         if artifact.is_archived:
@@ -803,6 +844,24 @@ class EvidenceVerifyView(TenantScopedViewMixin, APIView):
                 },
                 status=status.HTTP_409_CONFLICT,
             )
+        if (
+            new_status == EvidenceArtifact.VerificationStatus.VERIFIED
+            and artifact.attachment
+            and artifact.attachment.name
+            and artifact.file_sha256
+            and artifact.storage_backend != "s3"
+        ):
+            from .storage import verify_file_sha256_matches
+
+            try:
+                sha_ok, _ = verify_file_sha256_matches(artifact.attachment, artifact.file_sha256)
+            except FileNotFoundError:
+                sha_ok = False
+            if not sha_ok:
+                return Response(
+                    {"detail": "Cannot verify evidence: attachment file is missing or failed SHA-256 integrity check."},
+                    status=status.HTTP_409_CONFLICT,
+                )
         notes = serializer.validated_data["notes"]
         rejection_reason = serializer.validated_data["rejection_reason"]
 
@@ -875,6 +934,7 @@ class EvidenceSignedUrlView(TenantScopedViewMixin, APIView):
         artifact = get_object_or_404(
             EvidenceArtifact.objects.select_related("student", "student__user", "institution"),
             id=evidence_id,
+            institution_id=membership.institution_id,
         )
         self.check_object_permissions(request, artifact)
         _assert_recruiter_evidence_allowed(membership, artifact)
@@ -885,6 +945,21 @@ class EvidenceSignedUrlView(TenantScopedViewMixin, APIView):
             )
         if not artifact.attachment or not artifact.attachment.name:
             return Response({"detail": "No attachment exists on this artifact."}, status=status.HTTP_404_NOT_FOUND)
+        if artifact.file_sha256 and artifact.storage_backend != "s3":
+            from .storage import verify_file_sha256_matches
+
+            try:
+                sha_ok, _ = verify_file_sha256_matches(artifact.attachment, artifact.file_sha256)
+            except FileNotFoundError:
+                return Response(
+                    {"detail": "Attachment file is unavailable on storage."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            if not sha_ok:
+                return Response(
+                    {"detail": "Integrity verification failed: stored attachment SHA-256 mismatch."},
+                    status=status.HTTP_409_CONFLICT,
+                )
 
         backend = resolve_storage_backend()
         object_key = artifact.storage_object_key or backend.build_object_key(

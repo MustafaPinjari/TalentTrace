@@ -55,6 +55,7 @@ export function StudentOnboardingAndProfilePanel({
   // Profile self-service edit state
   const [trackedProfileKey, setTrackedProfileKey] = useState<string>("");
   const [github, setGithub] = useState(profile?.github_username ?? "");
+  const [linkedin, setLinkedin] = useState(profile?.linkedin_url ?? "");
   const [portfolio, setPortfolio] = useState(profile?.portfolio_url ?? "");
   const [bio, setBio] = useState(profile?.bio ?? "");
   const [interestsText, setInterestsText] = useState((profile?.career_interests ?? []).join(", "));
@@ -76,6 +77,7 @@ export function StudentOnboardingAndProfilePanel({
   if (currentProfileKey && currentProfileKey !== trackedProfileKey) {
     setTrackedProfileKey(currentProfileKey);
     setGithub(profile?.github_username ?? "");
+    setLinkedin(profile?.linkedin_url ?? "");
     setPortfolio(profile?.portfolio_url ?? "");
     setBio(profile?.bio ?? "");
     setInterestsText((profile?.career_interests ?? []).join(", "));
@@ -125,6 +127,7 @@ export function StudentOnboardingAndProfilePanel({
                 department: onbDeptRef ? "" : onbDeptFallback,
                 graduation_year: Number(onbGradYear) || 2026,
                 github_username: github,
+                linkedin_url: linkedin,
                 portfolio_url: portfolio,
                 bio,
                 career_interests: splitCsv(interestsText),
@@ -507,6 +510,16 @@ export function StudentOnboardingAndProfilePanel({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-[#151313]">
+                LinkedIn Profile URL
+              </label>
+              <Input
+                value={linkedin}
+                onChange={(e) => setLinkedin(e.target.value)}
+                placeholder="https://linkedin.com/in/your-handle"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#151313]">
                 Portfolio URL
               </label>
               <Input
@@ -552,6 +565,7 @@ export function StudentOnboardingAndProfilePanel({
                 try {
                   const updated = await tenantService.updateMyStudentProfile(instId, {
                     github_username: github,
+                    linkedin_url: linkedin,
                     portfolio_url: portfolio,
                     bio,
                     career_interests: splitCsv(interestsText),

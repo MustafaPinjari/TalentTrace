@@ -44,6 +44,7 @@ import {
   NotificationsPanel,
 } from "@/features/placement/Phase3SharedPanels";
 import { StudentOnboardingAndProfilePanel } from "@/features/student/StudentOnboardingAndProfilePanel";
+import { StudentDigitalIdWorkspace } from "@/features/digital-id/StudentDigitalIdWorkspace";
 import { ApiClientError } from "@/lib/api-client";
 import { tenantService } from "@/services/talenttrace";
 import type {
@@ -279,7 +280,11 @@ export function StudentDashboard({
                 </p>
               </div>
               <div className="flex flex-wrap gap-2.5">
-                <Button variant="primary" size="sm" onClick={() => setActiveTab("evidence")}>
+                <Button variant="primary" size="sm" onClick={() => setActiveTab("digital_id")}>
+                  <Award className="h-4 w-4" />
+                  Digital ID Card
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setActiveTab("evidence")}>
                   <FolderKanban className="h-4 w-4" />
                   Submit Evidence
                 </Button>
@@ -428,6 +433,15 @@ export function StudentDashboard({
             onFail={fail}
           />
         </div>
+      ) : null}
+
+      {activeTab === "digital_id" ? (
+        <StudentDigitalIdWorkspace
+          instId={instId}
+          onNotify={notify}
+          onFail={fail}
+          onNavigateTab={setActiveTab}
+        />
       ) : null}
 
       {activeTab === "evidence" ? (

@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count, Q
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -15,31 +16,46 @@ from rest_framework import serializers as drf_serializers, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from audit.models import AuditEvent
 from billing.service import check_quota
 from evidence.models import EvidenceArtifact
 from evidence.validators import sanitize_uploaded_filename
-from tenants.models import InstitutionMembership, MembershipRole, MembershipStatus
+from tenants.models import Institution, InstitutionMembership, MembershipRole, MembershipStatus
 from tenants.permission_codes import role_has_permission
 from tenants.permissions import (
     HasPermissionCode,
     IsScopedRecruiterOrInstitutionStaff,
 )
+from tenants.rls import db_tenant_context, set_db_user_context
 from tenants.scoping import TenantScopedViewMixin
 
-from .models import Department, EducationRecord, StudentImportBatch, StudentProfile
+from .digital_id import (
+    build_digital_id_payload,
+    ensure_student_digital_credential,
+    resolve_credential_status,
+)
+from .models import (
+    Department,
+    EducationRecord,
+    StudentDigitalCredential,
+    StudentImportBatch,
+    StudentProfile,
+)
 from .serializers import (
     DepartmentSerializer,
     DepartmentWriteSerializer,
+    DigitalCredentialManageSerializer,
     EducationRecordCreateSerializer,
     EducationRecordSerializer,
     EducationRecordUpdateSerializer,
     StudentAcademicUpdateSerializer,
     StudentCreateSerializer,
+    StudentDigitalIdPrivacySerializer,
     StudentImportBatchSerializer,
     StudentImportUploadSerializer,
     StudentOnboardSerializer,
@@ -448,6 +464,7 @@ class StudentSelfOnboardView(TenantScopedViewMixin, APIView):
             cgpa=Decimal("0.00"),
             status=StudentProfile.Status.ACTIVE,
             github_username=data.get("github_username", ""),
+            linkedin_url=data.get("linkedin_url", ""),
             portfolio_url=data.get("portfolio_url", ""),
             bio=data.get("bio", ""),
             career_interests=data.get("career_interests", []),
@@ -1124,3 +1141,394 @@ class StudentAnalyticsView(TenantScopedViewMixin, APIView):
                 "evidence_status_breakdown": ev_rows,
             }
         )
+
+
+def _resolve_authenticated_student_membership(request, institution_id=None) -> InstitutionMembership:
+    """Resolves verified STUDENT membership strictly server-side from session user."""
+    if request.user and request.user.is_authenticated:
+        set_db_user_context(user_id=request.user.id, user_email=getattr(request.user, "email", ""))
+    requested_inst = (
+        institution_id
+        or request.query_params.get("institution_id")
+        or request.headers.get("X-Institution-Id")
+    )
+    qs = InstitutionMembership.objects.select_related("institution").filter(
+        user=request.user,
+        is_active=True,
+        status=MembershipStatus.ACTIVE,
+    )
+    if requested_inst:
+        try:
+            parsed = uuid.UUID(str(requested_inst))
+        except ValueError as exc:
+            raise PermissionDenied("Invalid institution identifier.") from exc
+        membership = qs.filter(institution_id=parsed).first()
+        if membership is None:
+            raise PermissionDenied("You do not hold an active membership in this institution.")
+        if membership.role != MembershipRole.STUDENT:
+            raise PermissionDenied("Only student members may access personal student Digital ID cards.")
+        return membership
+
+    membership = qs.filter(role=MembershipRole.STUDENT).order_by("joined_at", "created_at").first()
+    if membership is None:
+        raise PermissionDenied("No active student institutional membership found for your account.")
+    return membership
+
+
+class MyStudentDigitalIdView(APIView):
+    """Returns or updates privacy preferences for the authenticated student's Digital ID Card."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="v1_student_digital_id_retrieve")
+    def get(self, request, institution_id=None):
+        membership = _resolve_authenticated_student_membership(request, institution_id)
+        with db_tenant_context(
+            membership.institution_id,
+            user_id=request.user.id,
+            user_email=request.user.email,
+        ):
+            student = get_object_or_404(
+                StudentProfile.objects.select_related("user", "institution", "department_ref"),
+                institution_id=membership.institution_id,
+                user=request.user,
+            )
+            cred = ensure_student_digital_credential(
+                institution=membership.institution,
+                student=student,
+                actor=request.user,
+            )
+            return Response(build_digital_id_payload(cred, public_view=False))
+
+    @extend_schema(
+        operation_id="v1_student_digital_id_privacy_update",
+        request=StudentDigitalIdPrivacySerializer,
+    )
+    def patch(self, request, institution_id=None):
+        membership = _resolve_authenticated_student_membership(request, institution_id)
+        ser = StudentDigitalIdPrivacySerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        with db_tenant_context(
+            membership.institution_id,
+            user_id=request.user.id,
+            user_email=request.user.email,
+        ):
+            student = get_object_or_404(
+                StudentProfile.objects.select_related("user", "institution", "department_ref"),
+                institution_id=membership.institution_id,
+                user=request.user,
+            )
+            cred = ensure_student_digital_credential(
+                institution=membership.institution,
+                student=student,
+                actor=request.user,
+            )
+            changed = []
+            for field in ("show_photo_publicly", "show_social_links_publicly"):
+                if field in ser.validated_data:
+                    setattr(cred, field, ser.validated_data[field])
+                    changed.append(field)
+            if changed:
+                cred.save(update_fields=[*changed, "updated_at"])
+                AuditEvent.record(
+                    institution=membership.institution,
+                    actor=request.user,
+                    action="digital_id.privacy_updated",
+                    entity_type="StudentDigitalCredential",
+                    entity_id=str(cred.id),
+                    summary=f"Updated public Digital ID display preferences for {student.enrollment_number}",
+                    payload={k: getattr(cred, k) for k in changed},
+                )
+            return Response(build_digital_id_payload(cred, public_view=False))
+
+
+class MyStudentDigitalIdVerificationView(APIView):
+    """Returns cryptographic verification status & URL path for the student's Digital ID Card."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id="v1_student_digital_id_verification")
+    def get(self, request, institution_id=None):
+        membership = _resolve_authenticated_student_membership(request, institution_id)
+        with db_tenant_context(
+            membership.institution_id,
+            user_id=request.user.id,
+            user_email=request.user.email,
+        ):
+            student = get_object_or_404(
+                StudentProfile.objects.select_related("user", "institution"),
+                institution_id=membership.institution_id,
+                user=request.user,
+            )
+            cred = ensure_student_digital_credential(
+                institution=membership.institution,
+                student=student,
+                actor=request.user,
+            )
+            return Response(
+                {
+                    "credential_code": cred.credential_code,
+                    "public_token": cred.public_token,
+                    "verification_path": f"/verify/student/{cred.public_token}",
+                    "credential_status": resolve_credential_status(cred),
+                    "identity_verified": bool(student.identity_verified),
+                    "institution_verified": bool(membership.institution.is_active),
+                    "issued_at": cred.issued_at.isoformat(),
+                    "expires_at": cred.expires_at.isoformat() if cred.expires_at else None,
+                    "revoked_at": cred.revoked_at.isoformat() if cred.revoked_at else None,
+                }
+            )
+
+
+class MyStudentPhotoView(TenantScopedViewMixin, APIView):
+    """Allows an authenticated student to stream, upload, or clear their portrait photo."""
+
+    permission_by_method = {
+        "GET": "student.profile.view",
+        "POST": "student.profile.update",
+        "DELETE": "student.profile.update",
+    }
+    permission_classes = [IsAuthenticated, HasPermissionCode]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get(self, request, institution_id):
+        membership = self.get_verified_membership()
+        profile = get_object_or_404(
+            StudentProfile,
+            institution_id=membership.institution_id,
+            user=request.user,
+        )
+        if not profile.profile_photo or not profile.profile_photo.name:
+            return Response({"detail": "No student portrait uploaded."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            fh = profile.profile_photo.storage.open(profile.profile_photo.name, "rb")
+        except FileNotFoundError:
+            return Response({"detail": "Portrait file unavailable."}, status=status.HTTP_404_NOT_FOUND)
+        resp = FileResponse(
+            fh,
+            content_type=profile.profile_photo_content_type or "image/jpeg",
+        )
+        resp["X-Content-Type-Options"] = "nosniff"
+        resp["Cache-Control"] = "private, max-age=300"
+        return resp
+
+    def post(self, request, institution_id):
+        membership = self.get_verified_membership()
+        profile = get_object_or_404(
+            StudentProfile,
+            institution_id=membership.institution_id,
+            user=request.user,
+        )
+        photo = request.FILES.get("photo")
+        if photo is None:
+            return Response({"detail": "Portrait image file ('photo') is required."}, status=status.HTTP_400_BAD_REQUEST)
+        size = int(getattr(photo, "size", 0) or 0)
+        if size <= 0 or size > 2 * 1024 * 1024:
+            return Response(
+                {"detail": "Portrait image must be between 1 byte and 2 MB."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        photo.seek(0)
+        head = photo.read(16)
+        photo.seek(0)
+        if head.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime = "image/png"
+        elif head.startswith(b"\xff\xd8\xff"):
+            mime = "image/jpeg"
+        else:
+            return Response(
+                {"detail": "Only valid PNG or JPEG images are allowed for student portraits."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if profile.profile_photo and profile.profile_photo.name:
+            try:
+                profile.profile_photo.storage.delete(profile.profile_photo.name)
+            except Exception:
+                pass
+        profile.profile_photo = photo
+        profile.profile_photo_content_type = mime
+        profile.save(update_fields=["profile_photo", "profile_photo_content_type", "updated_at"])
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action="student.photo_updated",
+            entity_type="StudentProfile",
+            entity_id=str(profile.id),
+            summary=f"Uploaded student portrait photo for {profile.enrollment_number}",
+        )
+        return Response(StudentProfileSerializer(profile).data, status=status.HTTP_200_OK)
+
+    def delete(self, request, institution_id):
+        membership = self.get_verified_membership()
+        profile = get_object_or_404(
+            StudentProfile,
+            institution_id=membership.institution_id,
+            user=request.user,
+        )
+        if profile.profile_photo and profile.profile_photo.name:
+            try:
+                profile.profile_photo.storage.delete(profile.profile_photo.name)
+            except Exception:
+                pass
+        profile.profile_photo = None
+        profile.profile_photo_content_type = ""
+        profile.save(update_fields=["profile_photo", "profile_photo_content_type", "updated_at"])
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action="student.photo_removed",
+            entity_type="StudentProfile",
+            entity_id=str(profile.id),
+            summary=f"Removed student portrait photo for {profile.enrollment_number}",
+        )
+        return Response(StudentProfileSerializer(profile).data, status=status.HTTP_200_OK)
+
+
+class StudentDigitalCredentialManageView(TenantScopedViewMixin, APIView):
+    """Authorizes T&P Officers or University Staff to verify identity or revoke/restore credentials."""
+
+    permission_classes = [IsAuthenticated, HasPermissionCode.for_code("student.profile.manage")]
+
+    @extend_schema(
+        operation_id="v1_students_digital_id_manage",
+        request=DigitalCredentialManageSerializer,
+    )
+    def post(self, request, institution_id, student_id):
+        membership = self.get_verified_membership()
+        ser = DigitalCredentialManageSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        action = ser.validated_data["action"]
+        reason = ser.validated_data.get("reason", "").strip()
+        expires_at = ser.validated_data.get("expires_at")
+
+        profile = get_object_or_404(
+            StudentProfile.objects.select_related("user", "institution", "department_ref"),
+            id=student_id,
+            institution_id=membership.institution_id,
+        )
+        cred = ensure_student_digital_credential(
+            institution=membership.institution,
+            student=profile,
+            actor=request.user,
+        )
+        now = timezone.now()
+        if action == "verify_identity":
+            profile.identity_verified = True
+            profile.identity_verified_at = now
+            profile.identity_verified_by = request.user
+            profile.save(update_fields=["identity_verified", "identity_verified_at", "identity_verified_by", "updated_at"])
+            audit_action = "digital_id.identity_verified"
+        elif action == "unverify_identity":
+            profile.identity_verified = False
+            profile.identity_verified_at = None
+            profile.identity_verified_by = None
+            profile.save(update_fields=["identity_verified", "identity_verified_at", "identity_verified_by", "updated_at"])
+            audit_action = "digital_id.identity_unverified"
+        elif action == "revoke":
+            cred.status = StudentDigitalCredential.Status.REVOKED
+            cred.revoked_at = now
+            cred.revoked_by = request.user
+            cred.revocation_reason = reason or "Revoked by authorized institutional officer."
+            cred.save(update_fields=["status", "revoked_at", "revoked_by", "revocation_reason", "updated_at"])
+            audit_action = "digital_id.revoked"
+        elif action == "restore":
+            cred.status = StudentDigitalCredential.Status.ACTIVE
+            cred.revoked_at = None
+            cred.revoked_by = None
+            cred.revocation_reason = ""
+            cred.save(update_fields=["status", "revoked_at", "revoked_by", "revocation_reason", "updated_at"])
+            audit_action = "digital_id.restored"
+        else:  # set_expiry
+            cred.expires_at = expires_at
+            if expires_at and expires_at <= now:
+                cred.status = StudentDigitalCredential.Status.EXPIRED
+            elif cred.status == StudentDigitalCredential.Status.EXPIRED:
+                cred.status = StudentDigitalCredential.Status.ACTIVE
+            cred.save(update_fields=["expires_at", "status", "updated_at"])
+            audit_action = "digital_id.expiry_updated"
+
+        AuditEvent.record(
+            institution=membership.institution,
+            actor=request.user,
+            action=audit_action,
+            entity_type="StudentDigitalCredential",
+            entity_id=str(cred.id),
+            summary=f"Staff action '{action}' on Digital ID {cred.credential_code} ({profile.enrollment_number})",
+            payload={"reason": reason, "credential_status": resolve_credential_status(cred)},
+        )
+        return Response(build_digital_id_payload(cred, public_view=False))
+
+
+def _resolve_credential_across_tenants(token: str) -> StudentDigitalCredential | None:
+    cleaned = (token or "").strip()
+    if not cleaned or len(cleaned) > 64:
+        return None
+    for inst_id in Institution.objects.values_list("id", flat=True):
+        with db_tenant_context(inst_id):
+            cred = (
+                StudentDigitalCredential.objects.select_related(
+                    "student", "student__user", "institution", "student__department_ref"
+                )
+                .filter(institution_id=inst_id, public_token=cleaned)
+                .first()
+            )
+            if cred is not None:
+                return cred
+    return None
+
+
+class PublicStudentVerifyView(APIView):
+    """Read-only, privacy-preserving QR verification endpoint for Student Digital Identity Cards."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "verify"
+
+    @extend_schema(operation_id="v1_public_verify_student")
+    def get(self, request, token):
+        cred = _resolve_credential_across_tenants(token)
+        if cred is None:
+            return Response(
+                {
+                    "verified": False,
+                    "credential_status": "invalid",
+                    "detail": "Invalid or unrecognized student credential token.",
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        with db_tenant_context(cred.institution_id):
+            payload = build_digital_id_payload(cred, public_view=True)
+        return Response(
+            {
+                "verified": payload["credential_status"] == "verified",
+                **payload,
+            }
+        )
+
+
+class PublicStudentVerifyPhotoView(APIView):
+    """Streams portrait photo for public QR verification ONLY when approved & credential not revoked/expired."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "verify"
+
+    def get(self, request, token):
+        cred = _resolve_credential_across_tenants(token)
+        if cred is None:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        with db_tenant_context(cred.institution_id):
+            eff_status = resolve_credential_status(cred)
+            if eff_status in {"revoked", "expired"} or not cred.show_photo_publicly:
+                return Response({"detail": "Portrait unavailable for this credential."}, status=status.HTTP_404_NOT_FOUND)
+            student = cred.student
+            if not student.profile_photo or not student.profile_photo.name:
+                return Response({"detail": "No student portrait configured."}, status=status.HTTP_404_NOT_FOUND)
+            try:
+                fh = student.profile_photo.storage.open(student.profile_photo.name, "rb")
+            except FileNotFoundError:
+                return Response({"detail": "Portrait file missing."}, status=status.HTTP_404_NOT_FOUND)
+            resp = FileResponse(fh, content_type=student.profile_photo_content_type or "image/jpeg")
+            resp["X-Content-Type-Options"] = "nosniff"
+            resp["Cache-Control"] = "public, max-age=300"
+            return resp

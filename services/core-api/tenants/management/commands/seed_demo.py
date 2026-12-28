@@ -24,7 +24,8 @@ from placements.models import (
     PlacementDrive,
     PlacementOffer,
 )
-from students.models import StudentProfile
+from students.models import EducationRecord, StudentProfile
+from students.digital_id import ensure_student_digital_credential
 from tenants.models import Institution, InstitutionMembership, MembershipRole
 from tenants.rls import db_tenant_context, set_db_tenant_context
 
@@ -92,11 +93,29 @@ class Command(BaseCommand):
                 "graduation_year": 2026,
                 "cgpa": Decimal("8.75"),
                 "github_username": "aarav-deshmukh",
-                "portfolio_url": "https://github.com/aarav-deshmukh",
+                "linkedin_url": "https://linkedin.com/in/aarav-deshmukh",
+                "portfolio_url": "https://aarav.dev",
+                "identity_verified": True,
+                "identity_verified_at": timezone.now(),
+                "identity_verified_by": users["officer@quasar.edu"],
                 "bio": "Backend engineer focused on Django, PostgreSQL query optimization, and multi-tenant APIs.",
                 "is_recruiter_visible": True,
             },
         )
+        if (
+            not aarav.identity_verified
+            or not aarav.linkedin_url
+            or not aarav.portfolio_url
+            or "github.com" in aarav.portfolio_url
+        ):
+            aarav.identity_verified = True
+            aarav.identity_verified_at = aarav.identity_verified_at or timezone.now()
+            aarav.identity_verified_by = aarav.identity_verified_by or users["officer@quasar.edu"]
+            aarav.linkedin_url = aarav.linkedin_url or "https://linkedin.com/in/aarav-deshmukh"
+            if not aarav.portfolio_url or "github.com" in aarav.portfolio_url:
+                aarav.portfolio_url = "https://aarav.dev"
+            aarav.save(update_fields=["identity_verified", "identity_verified_at", "identity_verified_by", "linkedin_url", "portfolio_url", "updated_at"])
+
         rohan, _ = StudentProfile.objects.get_or_create(
             institution=institution,
             user=users["rohan@quasar.edu"],
@@ -107,6 +126,9 @@ class Command(BaseCommand):
                 "cgpa": Decimal("9.05"),
                 "github_username": "rohan-k",
                 "portfolio_url": "https://github.com/rohan-k",
+                "identity_verified": True,
+                "identity_verified_at": timezone.now(),
+                "identity_verified_by": users["officer@quasar.edu"],
                 "bio": "Distributed systems & Python developer building fault-tolerant task workers and PostgreSQL services.",
                 "is_recruiter_visible": True,
             },
@@ -121,6 +143,9 @@ class Command(BaseCommand):
                 "cgpa": Decimal("8.55"),
                 "github_username": "ananya-v",
                 "portfolio_url": "https://github.com/ananya-v",
+                "identity_verified": True,
+                "identity_verified_at": timezone.now(),
+                "identity_verified_by": users["officer@quasar.edu"],
                 "bio": "Full-stack engineer working with FastAPI, TypeScript, and observability pipelines.",
                 "is_recruiter_visible": True,
             },
@@ -817,6 +842,27 @@ class Command(BaseCommand):
                 student=st,
                 actor=users["officer@quasar.edu"],
                 notify=False,
+            )
+
+        EducationRecord.objects.get_or_create(
+            institution=institution,
+            student=aarav,
+            degree="B.Tech",
+            defaults={
+                "user": users["student@quasar.edu"],
+                "institution_name": institution.name,
+                "field_of_study": "Computer Engineering",
+                "start_year": 2022,
+                "end_year": 2026,
+                "grade": "8.75 CGPA",
+                "is_verified_by_institution": True,
+            },
+        )
+        for st in (aarav, rohan, ananya):
+            ensure_student_digital_credential(
+                institution=institution,
+                student=st,
+                actor=users["officer@quasar.edu"],
             )
 
         self.stdout.write(self.style.SUCCESS("Seeded Quasar Institute of Technology demo workspace."))

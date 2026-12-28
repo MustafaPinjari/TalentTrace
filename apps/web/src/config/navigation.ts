@@ -42,6 +42,7 @@ export const ROLE_SIDEBAR_ITEMS: Record<MembershipRole, RoleNavItem[]> = {
   student: [
     { key: "overview", label: "Overview", status: "LIVE", requiredPermission: "dashboard.view" },
     { key: "profile", label: "My Profile & Consent", status: "LIVE", requiredPermission: "student.profile.update" },
+    { key: "digital_id", label: "Digital ID Card", status: "LIVE", requiredPermission: "dashboard.view" },
     { key: "evidence", label: "Evidence Vault", status: "LIVE", requiredPermission: "evidence.view" },
     { key: "competencies", label: "Competencies", status: "LIVE", requiredPermission: "competency.view" },
     { key: "learning", label: "Skill Gap & Learning", status: "LIVE", requiredPermission: "competency.skill_gap" },

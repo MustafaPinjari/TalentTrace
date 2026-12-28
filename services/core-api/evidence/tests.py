@@ -463,16 +463,11 @@ class EvidenceLifecycleAndDownloadAPITests(TestCase):
                     status.HTTP_403_FORBIDDEN,
                 )
                 self.client.force_authenticate(user=self.tpo_b)
-                expected_cross = (
-                    status.HTTP_404_NOT_FOUND
-                    if connection.vendor == "postgresql"
-                    else status.HTTP_403_FORBIDDEN
-                )
                 self.assertEqual(
                     self.client.get(
                         f"/api/v1/tenants/institutions/{self.inst_b.id}/evidence/{ev_id}/download/"
                     ).status_code,
-                    expected_cross,
+                    status.HTTP_404_NOT_FOUND,
                 )
 
     def test_soft_archive_non_verified_evidence_blocks_further_actions(self) -> None:

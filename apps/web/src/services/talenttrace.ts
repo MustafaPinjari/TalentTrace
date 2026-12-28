@@ -24,12 +24,14 @@ import type {
   PlacementDrive,
   PlacementOffer,
   PracticalAssessment,
+  PublicStudentVerifyPayload,
   QuestionBankItem,
   RbacMatrixResponse,
   SkillCompetency,
   SkillGapResult,
   StudentAnalytics,
   StudentBadgeAwardRecord,
+  StudentDigitalIdPayload,
   StudentImportBatch,
   StudentImportResponse,
   StudentProfile,
@@ -210,6 +212,7 @@ export const tenantService = {
       department?: string;
       graduation_year: number;
       github_username?: string;
+      linkedin_url?: string;
       portfolio_url?: string;
       bio?: string;
       career_interests?: string[];
@@ -246,6 +249,7 @@ export const tenantService = {
       Pick<
         StudentProfile,
         | "github_username"
+        | "linkedin_url"
         | "portfolio_url"
         | "bio"
         | "career_interests"
@@ -970,4 +974,74 @@ export const tenantService = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  getDigitalId: (instId?: string) =>
+    apiRequest<StudentDigitalIdPayload>(
+      instId
+        ? `/tenants/institutions/${instId}/students/me/digital-id/`
+        : "/student/digital-id/",
+    ),
+  updateDigitalIdPrivacy: (
+    payload: { show_photo_publicly?: boolean; show_social_links_publicly?: boolean },
+    instId?: string,
+  ) =>
+    apiRequest<StudentDigitalIdPayload>(
+      instId
+        ? `/tenants/institutions/${instId}/students/me/digital-id/`
+        : "/student/digital-id/",
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    ),
+  getDigitalIdVerification: (instId?: string) =>
+    apiRequest<{
+      credential_code: string;
+      public_token: string;
+      verification_path: string;
+      credential_status: string;
+      identity_verified: boolean;
+      institution_verified: boolean;
+      issued_at: string;
+      expires_at: string | null;
+      revoked_at: string | null;
+    }>(
+      `/student/digital-id/verification/${instId ? `?institution_id=${encodeURIComponent(instId)}` : ""}`,
+    ),
+  uploadStudentPhoto: (instId: string, file: File) => {
+    const fd = new FormData();
+    fd.append("photo", file);
+    return apiRequest<StudentProfile>(
+      `/tenants/institutions/${instId}/students/me/photo/`,
+      {
+        method: "POST",
+        body: fd,
+      },
+    );
+  },
+  deleteStudentPhoto: (instId: string) =>
+    apiRequest<StudentProfile>(
+      `/tenants/institutions/${instId}/students/me/photo/`,
+      { method: "DELETE" },
+    ),
+  manageStudentDigitalId: (
+    instId: string,
+    studentId: string,
+    payload: {
+      action: "verify_identity" | "unverify_identity" | "revoke" | "restore" | "set_expiry";
+      reason?: string;
+      expires_at?: string | null;
+    },
+  ) =>
+    apiRequest<StudentDigitalIdPayload>(
+      `/tenants/institutions/${instId}/students/${studentId}/digital-id/manage/`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
+  getPublicStudentVerify: (token: string) =>
+    apiRequest<PublicStudentVerifyPayload>(
+      `/public/verify/student/${encodeURIComponent(token)}/`,
+    ),
 };

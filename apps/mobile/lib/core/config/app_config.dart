@@ -31,6 +31,11 @@ class AppConfig {
   static bool get isReleaseEndpointConfigured =>
       _configuredCoreUrl.isNotEmpty || environment == AppEnvironment.development;
 
+  static const bool _disableDemoLogin = bool.fromEnvironment('DISABLE_DEMO_LOGIN');
+
+  static bool get isDemoEnabled =>
+      environment != AppEnvironment.production && !_disableDemoLogin;
+
   static String get environmentLabel => environment.name.toUpperCase();
 
   static String get coreApiUrl {

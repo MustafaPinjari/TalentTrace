@@ -14,6 +14,7 @@ import {
   Compass,
   FileSearch,
   FolderKanban,
+  IdCard,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -46,6 +47,7 @@ const STORAGE_KEY = "talenttrace.activeInstitutionId";
 const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
   profile: UserCheck,
+  digital_id: IdCard,
   evidence: FolderKanban,
   competencies: Award,
   learning: Compass,
@@ -74,7 +76,7 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 
 const STUDENT_BOTTOM_LABELS: Record<string, string> = {
   overview: "Overview",
-  profile: "Profile",
+  digital_id: "ID Card",
   evidence: "Evidence",
   competencies: "Skills",
   opportunities: "Drives",
@@ -91,18 +93,21 @@ export interface DashboardRenderContext {
 
 export function DashboardShell({
   expectedRoute,
+  initialTab = "overview",
   renderContent,
 }: {
   expectedRoute: DashboardRouteSlug;
+  initialTab?: string;
   renderContent: (ctx: DashboardRenderContext) => React.ReactNode;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedInst = searchParams.get("institution");
+  const requestedTab = searchParams.get("tab");
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(requestedTab || initialTab);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);

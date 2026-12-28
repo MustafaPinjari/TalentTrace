@@ -44,6 +44,7 @@ class StudentProfileSerializer(serializers.ModelSerializer):
     department_code = serializers.CharField(
         source="department_ref.code", read_only=True, default=""
     )
+    has_profile_photo = serializers.SerializerMethodField()
 
     class Meta:
         model = StudentProfile
@@ -61,7 +62,11 @@ class StudentProfileSerializer(serializers.ModelSerializer):
             "cgpa",
             "status",
             "github_username",
+            "linkedin_url",
             "portfolio_url",
+            "has_profile_photo",
+            "identity_verified",
+            "identity_verified_at",
             "bio",
             "career_interests",
             "soft_skills",
@@ -74,6 +79,8 @@ class StudentProfileSerializer(serializers.ModelSerializer):
             "id",
             "institution",
             "user",
+            "identity_verified",
+            "identity_verified_at",
             "onboarded_at",
             "created_at",
             "updated_at",
@@ -81,6 +88,9 @@ class StudentProfileSerializer(serializers.ModelSerializer):
 
     def get_full_name(self, obj) -> str:
         return obj.user.get_display_name()
+
+    def get_has_profile_photo(self, obj) -> bool:
+        return bool(obj.profile_photo and obj.profile_photo.name)
 
 
 class StudentProfileUpdateSerializer(serializers.ModelSerializer):
@@ -90,6 +100,7 @@ class StudentProfileUpdateSerializer(serializers.ModelSerializer):
         model = StudentProfile
         fields = (
             "github_username",
+            "linkedin_url",
             "portfolio_url",
             "bio",
             "career_interests",
@@ -106,6 +117,7 @@ class StudentOnboardSerializer(serializers.Serializer):
     department = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     graduation_year = serializers.IntegerField(min_value=2000, max_value=2100, default=2026)
     github_username = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
+    linkedin_url = serializers.URLField(required=False, allow_blank=True, default="")
     portfolio_url = serializers.URLField(required=False, allow_blank=True, default="")
     bio = serializers.CharField(required=False, allow_blank=True, default="")
     career_interests = serializers.ListField(
@@ -279,3 +291,22 @@ class StudentImportBatchSerializer(serializers.ModelSerializer):
 class StudentImportUploadSerializer(serializers.Serializer):
     file = serializers.FileField()
     dry_run = serializers.BooleanField(required=False, default=True)
+
+
+class StudentDigitalIdPrivacySerializer(serializers.Serializer):
+    show_photo_publicly = serializers.BooleanField(required=False)
+    show_social_links_publicly = serializers.BooleanField(required=False)
+
+
+class DigitalCredentialManageSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(
+        choices=[
+            ("verify_identity", "Verify Student Identity"),
+            ("unverify_identity", "Unverify Student Identity"),
+            ("revoke", "Revoke Digital Credential"),
+            ("restore", "Restore Digital Credential"),
+            ("set_expiry", "Set Expiry Timestamp"),
+        ]
+    )
+    reason = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+    expires_at = serializers.DateTimeField(required=False, allow_null=True)

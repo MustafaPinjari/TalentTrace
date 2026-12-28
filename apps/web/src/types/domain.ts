@@ -111,11 +111,15 @@ export interface StudentProfile {
   cgpa: string;
   status: StudentStatus;
   github_username: string;
+  linkedin_url?: string;
   portfolio_url: string;
   bio: string;
   career_interests: string[];
   soft_skills: string[];
   is_recruiter_visible: boolean;
+  identity_verified?: boolean;
+  identity_verified_at?: string | null;
+  has_profile_photo?: boolean;
   onboarded_at: string | null;
   created_at: string;
   updated_at: string;
@@ -680,4 +684,125 @@ export interface BadgeCollectionResponse {
   recent_earned: StudentBadgeAwardRecord[];
   revoked: StudentBadgeAwardRecord[];
   summary: Record<string, number>;
+}
+
+export type DigitalCredentialStatus =
+  | "verified"
+  | "pending_verification"
+  | "revoked"
+  | "expired";
+
+export interface DigitalIdCompetencyItem {
+  id: string;
+  skill_name: string;
+  category: string;
+  proficiency: "beginner" | "intermediate" | "advanced" | "expert";
+  proficiency_label: string;
+  progress_percent: number;
+  confidence_score: number;
+  verified: boolean;
+}
+
+export interface DigitalIdUnverifiedSkillItem {
+  skill_name: string;
+  proficiency_label: string;
+  verification_state: string;
+  verified: false;
+}
+
+export interface DigitalIdReadinessSummary {
+  score: number | null;
+  status: "scored" | "ready" | "assessment_pending" | "pending";
+  label: string;
+  career_label: string;
+  categories?: {
+    skills: number;
+    projects: number;
+    assessments: number | null;
+    achievements: number;
+  };
+}
+
+export interface DigitalIdAchievementBlock {
+  key:
+    | "hackathon_participation"
+    | "project_excellence"
+    | "verified_certifications"
+    | "leadership_recognition";
+  label: string;
+  count: number;
+  verified: boolean;
+}
+
+export interface DigitalIdBadgeSummary {
+  name: string;
+  slug: string;
+  rarity: string;
+  image_path: string;
+  earned_at: string;
+  verification_code: string;
+}
+
+export interface DigitalIdSocialLinks {
+  github?: string;
+  linkedin?: string;
+  portfolio?: string;
+}
+
+export interface StudentDigitalIdPayload {
+  credential_code: string;
+  public_token: string;
+  verification_path: string;
+  credential_status: DigitalCredentialStatus;
+  raw_status: string;
+  identity_verified: boolean;
+  institution_verified: boolean;
+  show_photo_publicly: boolean;
+  show_social_links_publicly: boolean;
+  issued_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  revocation_reason: string;
+  student_name: string;
+  designation: string;
+  student_id: string;
+  institution_id: string;
+  institution_name: string;
+  institution_code: string;
+  course: string;
+  batch: string;
+  has_photo: boolean;
+  photo_url: string | null;
+  verified_competencies: DigitalIdCompetencyItem[];
+  verified_skills_total: number;
+  unverified_competencies: DigitalIdUnverifiedSkillItem[];
+  unverified_skills_total: number;
+  readiness: DigitalIdReadinessSummary;
+  achievements: DigitalIdAchievementBlock[];
+  badges: DigitalIdBadgeSummary[];
+  social_links: DigitalIdSocialLinks;
+}
+
+export interface PublicStudentVerifyPayload {
+  verified: boolean;
+  credential_code: string;
+  credential_status: DigitalCredentialStatus;
+  identity_verified: boolean;
+  institution_verified: boolean;
+  issued_at: string;
+  expires_at: string | null;
+  revoked_at?: string | null;
+  revocation_reason?: string;
+  student_name: string;
+  designation?: string;
+  student_id_masked?: string;
+  institution_name: string;
+  course?: string;
+  batch?: string;
+  photo_url: string | null;
+  verified_competencies: DigitalIdCompetencyItem[];
+  readiness?: DigitalIdReadinessSummary;
+  achievements: DigitalIdAchievementBlock[];
+  badges: DigitalIdBadgeSummary[];
+  social_links: DigitalIdSocialLinks;
 }

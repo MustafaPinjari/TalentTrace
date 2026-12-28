@@ -42,5 +42,5 @@
 
 ## 3. Additional Detailed Design Docs
 
-- Phases 9–12 Implementation Guides: [Phase 9](phase-9/database-security-and-backup.md), [Phase 10](phase-10/live-infrastructure.md), [Phase 11](phase-11/external-integrations.md), [Phase 12](phase-12/mobile-and-campus-pilot.md)
+- Phases 9–14 Implementation, Readiness & Audit Guides: [Phase 9](phase-9/database-security-and-backup.md), [Phase 10](phase-10/live-infrastructure.md), [Phase 11](phase-11/external-integrations.md), [Phase 12](phase-12/mobile-and-campus-pilot.md), [Phase 13 Operational Readiness](phase-13/OPERATIONAL_READINESS_REPORT.md), [Phase 14 Independent Audit](phase-14/INDEPENDENT_AUDIT_REPORT.md)
 - Subsystem Docs: [docs/architecture/](architecture/), [docs/database/](database/), [docs/security/](security/), [docs/deployment/](deployment/)

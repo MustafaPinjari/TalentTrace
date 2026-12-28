@@ -18,6 +18,12 @@ from assessments.views import AssessmentRunnerCallbackView
 from badges.views import GlobalBadgeVerificationPublicView
 from billing.views import StripeWebhookView
 from ops.views import ReadinessCheckView
+from students.views import (
+    MyStudentDigitalIdVerificationView,
+    MyStudentDigitalIdView,
+    PublicStudentVerifyPhotoView,
+    PublicStudentVerifyView,
+)
 
 
 class HealthResponseSerializer(serializers.Serializer):
@@ -41,6 +47,26 @@ urlpatterns = [
         "api/v1/badges/verify/<uuid:verification_code>/",
         GlobalBadgeVerificationPublicView.as_view(),
         name="badge-verify-global",
+    ),
+    path(
+        "api/v1/student/digital-id/",
+        MyStudentDigitalIdView.as_view(),
+        name="student-digital-id-top",
+    ),
+    path(
+        "api/v1/student/digital-id/verification/",
+        MyStudentDigitalIdVerificationView.as_view(),
+        name="student-digital-id-verification-top",
+    ),
+    path(
+        "api/v1/public/verify/student/<str:token>/",
+        PublicStudentVerifyView.as_view(),
+        name="public-student-verify",
+    ),
+    path(
+        "api/v1/public/verify/student/<str:token>/photo/",
+        PublicStudentVerifyPhotoView.as_view(),
+        name="public-student-verify-photo",
     ),
     path(
         "api/v1/billing/webhooks/stripe/",

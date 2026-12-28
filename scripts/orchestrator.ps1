@@ -3,11 +3,15 @@
     Single-terminal supervisor for TalentTrace local development (PostgreSQL 16 default).
 .DESCRIPTION
     Starts Core API (:8000), Agent API (:8001), Assessment Runner (:8002),
-    Background Worker, and Next.js Web (:3000) in ONE visible console with prefixed
-    log streams, health monitoring, and reliable CTRL+C full child-tree shutdown.
+    Background Worker, Next.js Web (:3000), and Flutter Mobile Companion (:8090) in ONE
+    visible console with prefixed log streams, health monitoring, and reliable CTRL+C
+    full child-tree shutdown.
 #>
 param(
-    [switch]$NoSeed
+    [switch]$NoSeed,
+    [switch]$NoMobile,
+    [switch]$NoOpen,
+    [switch]$MobileWindows
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,6 +21,9 @@ $CoreDir = Join-Path $RepoRoot "services\core-api"
 $AgentDir = Join-Path $RepoRoot "services\agent-api"
 $RunnerDir = Join-Path $RepoRoot "services\assessment-runner"
 $WebDir = Join-Path $RepoRoot "apps\web"
+$MobileDir = Join-Path $RepoRoot "apps\mobile"
+$MobileWebBuild = Join-Path $MobileDir "build\web"
+$MobileWebServer = Join-Path $RepoRoot "scripts\serve-mobile-web.mjs"
 
 $CorePy = Join-Path $CoreDir ".venv\Scripts\python.exe"
 $AgentPy = Join-Path $AgentDir ".venv\Scripts\python.exe"
@@ -255,15 +262,39 @@ function Test-PortInUse {
     }
 }
 
-foreach ($svcPort in @(
+$portsToCheck = @(
     @{ Name = "Core API"; Port = 8000 },
     @{ Name = "Agent API"; Port = 8001 },
     @{ Name = "Assessment Runner"; Port = 8002 },
     @{ Name = "Next.js Web"; Port = 3000 }
-)) {
+)
+if (-not $NoMobile) {
+    $portsToCheck += @{ Name = "Flutter Mobile Companion"; Port = 8090 }
+}
+foreach ($svcPort in $portsToCheck) {
     if (Test-PortInUse -Port $svcPort.Port) {
         Write-Host "[ERROR] Port $($svcPort.Port) required by $($svcPort.Name) is already in use. Stop the existing process before starting TalentTrace." -ForegroundColor Red
         exit 1
+    }
+}
+
+if (-not $NoMobile -and -not (Test-Path (Join-Path $MobileWebBuild "index.html"))) {
+    $FlutterBin = (Get-Command flutter -ErrorAction SilentlyContinue)
+    if ($FlutterBin) {
+        Write-Host "[BUILD] Building Flutter web companion bundle (first-time setup)..." -ForegroundColor Yellow
+        Push-Location $MobileDir
+        try {
+            & $FlutterBin.Source build web --release --dart-define=APP_ENV=development --dart-define=CORE_API_URL=http://127.0.0.1:8000/api/v1 --dart-define=AGENT_API_URL=http://127.0.0.1:8001/api/v1
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "[WARN] Flutter web build failed; continuing without mobile companion on :8090." -ForegroundColor Yellow
+                $NoMobile = $true
+            }
+        } finally {
+            Pop-Location
+        }
+    } else {
+        Write-Host "[WARN] Flutter CLI not in PATH and apps\mobile\build\web missing; skipping :8090." -ForegroundColor Yellow
+        $NoMobile = $true
     }
 }
 
@@ -384,8 +415,8 @@ $cancelHandler = [System.ConsoleCancelEventHandler]{
 try {
     $coreEnv = New-EnvDict @{
         "DJANGO_SETTINGS_MODULE" = "config.settings"
-        "CORS_ALLOWED_ORIGINS" = "http://localhost:3000,http://127.0.0.1:3000"
-        "CSRF_TRUSTED_ORIGINS" = "http://localhost:3000,http://127.0.0.1:3000"
+        "CORS_ALLOWED_ORIGINS" = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8090,http://127.0.0.1:8090"
+        "CSRF_TRUSTED_ORIGINS" = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8090,http://127.0.0.1:8090"
         "PYTHONUNBUFFERED" = "1"
     }
     $pyUnbuf = New-EnvDict @{ "PYTHONUNBUFFERED" = "1" }
@@ -442,12 +473,41 @@ try {
     }
     Write-Host "[OK] Web: http://localhost:3000" -ForegroundColor Green
 
+    $mobileUrl = ""
+    if (-not $NoMobile -and (Test-Path $MobileWebServer) -and (Test-Path (Join-Path $MobileWebBuild "index.html"))) {
+        Write-Host "[STARTING] Flutter Mobile Companion"
+        $mobileSvc = Start-ChildService "Flutter Mobile" "mobile" "Green" $NodeBin.Source "`"$MobileWebServer`" `"$MobileWebBuild`" 8090" $RepoRoot "http://localhost:8090/" (New-EnvDict @{})
+        $script:ManagedServices.Add($mobileSvc) | Out-Null
+        if (-not (Wait-HttpReady $mobileSvc 15)) {
+            Drain-Logs
+            Write-Host "[WARN] Flutter Mobile Companion failed to start on http://localhost:8090" -ForegroundColor Yellow
+        } else {
+            $mobileUrl = "http://localhost:8090"
+            Write-Host "[OK] Flutter Mobile: $mobileUrl" -ForegroundColor Green
+        }
+    }
+
+    if ($MobileWindows) {
+        $FlutterBin = (Get-Command flutter -ErrorAction SilentlyContinue)
+        if ($FlutterBin) {
+            Write-Host "[STARTING] Flutter Desktop Windows App (-MobileWindows)"
+            $winArgs = "run -d windows --dart-define=APP_ENV=development --dart-define=CORE_API_URL=http://127.0.0.1:8000/api/v1 --dart-define=AGENT_API_URL=http://127.0.0.1:8001/api/v1"
+            $winSvc = Start-ChildService "Flutter Windows" "flutter-win" "Green" $FlutterBin.Source $winArgs $MobileDir "" (New-EnvDict @{})
+            $script:ManagedServices.Add($winSvc) | Out-Null
+        } else {
+            Write-Host "[WARN] -MobileWindows requested, but 'flutter' CLI not found in PATH." -ForegroundColor Yellow
+        }
+    }
+
     Write-Host ""
     Write-Host "==================================================" -ForegroundColor Green
     Write-Host "ALL REQUIRED SERVICES STARTED (PostgreSQL 16 Mode)" -ForegroundColor Green
     Write-Host "==================================================" -ForegroundColor Green
     Write-Host ""
     Write-Host "TALENTTRACE WEB:   http://localhost:3000"
+    if ($mobileUrl) {
+        Write-Host "FLUTTER MOBILE:    $mobileUrl"
+    }
     Write-Host "CORE API:          http://127.0.0.1:8000"
     Write-Host "AGENT API:         http://127.0.0.1:8001"
     Write-Host "ASSESSMENT RUNNER: http://127.0.0.1:8002"
@@ -455,6 +515,15 @@ try {
     Write-Host "Press CTRL+C in this window to stop ALL services cleanly." -ForegroundColor Cyan
     Write-Host "==================================================" -ForegroundColor Green
     Write-Host ""
+
+    if (-not $NoOpen -and -not [Console]::IsInputRedirected) {
+        try {
+            Start-Process "http://localhost:3000" | Out-Null
+            if ($mobileUrl) {
+                Start-Process $mobileUrl | Out-Null
+            }
+        } catch {}
+    }
 
     try {
         if (-not [Console]::IsInputRedirected) {

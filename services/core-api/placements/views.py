@@ -711,77 +711,80 @@ class PlacementOfferListCreateView(TenantScopedViewMixin, APIView):
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
 
-        application = get_object_or_404(
-            DriveApplication.objects.select_related("drive", "student", "student__user"),
-            id=data["application_id"],
-            institution_id=membership.institution_id,
-        )
-        if application.human_decision != DriveApplication.HumanDecision.APPROVED:
-            return Response(
-                {"detail": "Offers can only be created for T&P-approved applications."},
-                status=status.HTTP_400_BAD_REQUEST,
+        with transaction.atomic():
+            application = get_object_or_404(
+                DriveApplication.objects.select_for_update(of=("self",)).select_related(
+                    "drive", "student", "student__user"
+                ),
+                id=data["application_id"],
+                institution_id=membership.institution_id,
             )
-        if membership.role == MembershipRole.RECRUITER:
-            if application.drive.created_by_id != request.user.id:
-                raise PermissionDenied("Recruiters can only issue offers on their own drives.")
-            if not application.student.is_recruiter_visible:
-                raise PermissionDenied("Student has withdrawn recruiter visibility consent.")
-        if PlacementOffer.objects.filter(
-            institution_id=membership.institution_id,
-            application=application,
-            status__in=[
-                PlacementOffer.Status.DRAFT,
-                PlacementOffer.Status.PENDING_APPROVAL,
-                PlacementOffer.Status.RELEASED,
-                PlacementOffer.Status.ACCEPTED,
-            ],
-        ).exists():
-            return Response(
-                {"detail": "An active or accepted placement offer already exists for this application."},
-                status=status.HTTP_409_CONFLICT,
-            )
+            if application.human_decision != DriveApplication.HumanDecision.APPROVED:
+                return Response(
+                    {"detail": "Offers can only be created for T&P-approved applications."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if membership.role == MembershipRole.RECRUITER:
+                if application.drive.created_by_id != request.user.id:
+                    raise PermissionDenied("Recruiters can only issue offers on their own drives.")
+                if not application.student.is_recruiter_visible:
+                    raise PermissionDenied("Student has withdrawn recruiter visibility consent.")
+            if PlacementOffer.objects.filter(
+                institution_id=membership.institution_id,
+                application=application,
+                status__in=[
+                    PlacementOffer.Status.DRAFT,
+                    PlacementOffer.Status.PENDING_APPROVAL,
+                    PlacementOffer.Status.RELEASED,
+                    PlacementOffer.Status.ACCEPTED,
+                ],
+            ).exists():
+                return Response(
+                    {"detail": "An active or accepted placement offer already exists for this application."},
+                    status=status.HTTP_409_CONFLICT,
+                )
 
-        initial_status = (
-            PlacementOffer.Status.PENDING_APPROVAL
-            if membership.role == MembershipRole.RECRUITER
-            else PlacementOffer.Status.RELEASED
-        )
-        now_iso = timezone.now().isoformat()
-        offer = PlacementOffer.objects.create(
-            institution=membership.institution,
-            application=application,
-            drive=application.drive,
-            student=application.student,
-            role_title=data["role_title"] or application.drive.role_title,
-            compensation_lpa=data["compensation_lpa"],
-            compensation_details=data["compensation_details"],
-            joining_date=data.get("joining_date"),
-            expires_at=data.get("expires_at"),
-            status=initial_status,
-            offered_by=request.user,
-            approved_by=request.user if initial_status == PlacementOffer.Status.RELEASED else None,
-            decision_notes=data["decision_notes"],
-            status_history=[{"status": initial_status, "by": request.user.email, "at": now_iso}],
-        )
-        if initial_status == PlacementOffer.Status.RELEASED:
-            dispatch_notification(
+            initial_status = (
+                PlacementOffer.Status.PENDING_APPROVAL
+                if membership.role == MembershipRole.RECRUITER
+                else PlacementOffer.Status.RELEASED
+            )
+            now_iso = timezone.now().isoformat()
+            offer = PlacementOffer.objects.create(
                 institution=membership.institution,
-                recipient=application.student.user,
-                category=Notification.Category.OFFER,
-                title=f"Placement Offer Released: {application.drive.company_name}",
-                body=f"Offer for {offer.role_title} ({offer.compensation_lpa}) has been released.",
+                application=application,
+                drive=application.drive,
+                student=application.student,
+                role_title=data["role_title"] or application.drive.role_title,
+                compensation_lpa=data["compensation_lpa"],
+                compensation_details=data["compensation_details"],
+                joining_date=data.get("joining_date"),
+                expires_at=data.get("expires_at"),
+                status=initial_status,
+                offered_by=request.user,
+                approved_by=request.user if initial_status == PlacementOffer.Status.RELEASED else None,
+                decision_notes=data["decision_notes"],
+                status_history=[{"status": initial_status, "by": request.user.email, "at": now_iso}],
+            )
+            if initial_status == PlacementOffer.Status.RELEASED:
+                dispatch_notification(
+                    institution=membership.institution,
+                    recipient=application.student.user,
+                    category=Notification.Category.OFFER,
+                    title=f"Placement Offer Released: {application.drive.company_name}",
+                    body=f"Offer for {offer.role_title} ({offer.compensation_lpa}) has been released.",
+                    entity_type="PlacementOffer",
+                    entity_id=str(offer.id),
+                    idempotency_key=f"offer-rel:{offer.id}",
+                )
+            AuditEvent.record(
+                institution=membership.institution,
+                actor=request.user,
+                action="placement.offer_created",
                 entity_type="PlacementOffer",
                 entity_id=str(offer.id),
-                idempotency_key=f"offer-rel:{offer.id}",
+                summary=f"Created offer for {application.student.enrollment_number} ({offer.status})",
             )
-        AuditEvent.record(
-            institution=membership.institution,
-            actor=request.user,
-            action="placement.offer_created",
-            entity_type="PlacementOffer",
-            entity_id=str(offer.id),
-            summary=f"Created offer for {application.student.enrollment_number} ({offer.status})",
-        )
         return Response(self.serializer_class(offer).data, status=status.HTTP_201_CREATED)
 
 
@@ -808,6 +811,7 @@ class PlacementOfferActionView(TenantScopedViewMixin, APIView):
                 id=offer_id,
                 institution_id=membership.institution_id,
             )
+            StudentProfile.objects.select_for_update().filter(id=offer.student_id).first()
             if membership.role == MembershipRole.RECRUITER and not offer.student.is_recruiter_visible:
                 raise PermissionDenied("Student has withdrawn recruiter visibility consent.")
 
@@ -825,6 +829,15 @@ class PlacementOfferActionView(TenantScopedViewMixin, APIView):
                             PlacementOffer.Status.WITHDRAWN,
                         }
                         else status.HTTP_400_BAD_REQUEST,
+                    )
+                if action == "accept" and PlacementOffer.objects.filter(
+                    institution_id=membership.institution_id,
+                    student_id=offer.student_id,
+                    status=PlacementOffer.Status.ACCEPTED,
+                ).exclude(id=offer.id).exists():
+                    return Response(
+                        {"detail": "Student has already accepted an active placement offer in this institution."},
+                        status=status.HTTP_409_CONFLICT,
                     )
                 if offer.expires_at and now > offer.expires_at:
                     offer.status = PlacementOffer.Status.WITHDRAWN
@@ -870,7 +883,6 @@ class PlacementOfferActionView(TenantScopedViewMixin, APIView):
                 if membership.role == MembershipRole.RECRUITER and offer.offered_by_id != request.user.id:
                     raise PermissionDenied("Recruiters can only withdraw offers they created.")
                 if offer.status in {
-                    PlacementOffer.Status.ACCEPTED,
                     PlacementOffer.Status.REJECTED,
                     PlacementOffer.Status.WITHDRAWN,
                 }:
@@ -878,6 +890,17 @@ class PlacementOfferActionView(TenantScopedViewMixin, APIView):
                         {"detail": f"Offer is already terminal ({offer.status}) and cannot be withdrawn."},
                         status=status.HTTP_409_CONFLICT,
                     )
+                if offer.status == PlacementOffer.Status.ACCEPTED:
+                    if membership.role != MembershipRole.TP_OFFICER or not notes.strip():
+                        return Response(
+                            {
+                                "detail": (
+                                    "Accepted offers can only be withdrawn for outcome correction by an "
+                                    "authorized T&P Officer with a documented reason."
+                                )
+                            },
+                            status=status.HTTP_409_CONFLICT,
+                        )
                 offer.status = PlacementOffer.Status.WITHDRAWN
 
             if notes:

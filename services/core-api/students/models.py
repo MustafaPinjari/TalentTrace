@@ -1,3 +1,5 @@
+import os
+import secrets
 import uuid
 
 from django.conf import settings
@@ -5,6 +7,19 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 from tenants.models import TenantScopedModel
+
+
+def student_photo_upload_to(instance, filename: str) -> str:
+    """Partition student portrait photos by tenant and student UUID."""
+    ext = os.path.splitext(os.path.basename(filename or ""))[1].lower()
+    if ext not in {".png", ".jpg", ".jpeg"}:
+        ext = ".jpg"
+    return f"tenants/{instance.institution_id}/students/{instance.id}/photo/{uuid.uuid4().hex}{ext}"
+
+
+def generate_digital_credential_token() -> str:
+    """Cryptographically strong URL-safe public token for QR verification."""
+    return secrets.token_urlsafe(32)
 
 
 class Department(TenantScopedModel):
@@ -81,7 +96,24 @@ class StudentProfile(TenantScopedModel):
         default=Status.ACTIVE,
     )
     github_username = models.CharField(max_length=100, blank=True)
+    linkedin_url = models.URLField(blank=True)
     portfolio_url = models.URLField(blank=True)
+    profile_photo = models.FileField(
+        upload_to=student_photo_upload_to,
+        max_length=255,
+        null=True,
+        blank=True,
+    )
+    profile_photo_content_type = models.CharField(max_length=64, blank=True)
+    identity_verified = models.BooleanField(default=False)
+    identity_verified_at = models.DateTimeField(null=True, blank=True)
+    identity_verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="verified_student_identities",
+    )
     bio = models.TextField(blank=True)
     career_interests = models.JSONField(default=list, blank=True)
     soft_skills = models.JSONField(default=list, blank=True)
@@ -218,3 +250,76 @@ class StudentImportBatch(TenantScopedModel):
 
     def __str__(self) -> str:
         return f"Import({self.filename} [{self.status}] {self.created_count}+{self.updated_count})"
+
+
+class StudentDigitalCredential(TenantScopedModel):
+    """Cryptographically tokenized digital Student ID Card bound to institution & student."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        PENDING = "pending", "Pending Verification"
+        REVOKED = "revoked", "Revoked"
+        EXPIRED = "expired", "Expired"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="digital_credentials",
+    )
+    student = models.ForeignKey(
+        StudentProfile,
+        on_delete=models.CASCADE,
+        related_name="digital_credentials",
+    )
+    public_token = models.CharField(
+        max_length=64,
+        unique=True,
+        default=generate_digital_credential_token,
+    )
+    credential_code = models.CharField(max_length=40, unique=True)
+    status = models.CharField(
+        max_length=24,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+    )
+    show_photo_publicly = models.BooleanField(default=True)
+    show_social_links_publicly = models.BooleanField(default=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="revoked_digital_credentials",
+    )
+    revocation_reason = models.CharField(max_length=255, blank=True)
+    issued_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "students_digital_credential"
+        ordering = ["-issued_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["institution", "student"],
+                name="uniq_digital_cred_inst_student",
+            ),
+            models.UniqueConstraint(
+                fields=["institution", "id"],
+                name="uniq_digital_cred_inst_id",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        if (
+            self.student_id
+            and self.institution_id
+            and self.student.institution_id != self.institution_id
+        ):
+            raise ValidationError("StudentDigitalCredential student must belong to the same institution.")
+
+    def __str__(self) -> str:
+        return f"{self.credential_code} [{self.status}]"

@@ -46,6 +46,7 @@ class SkillCompetency(TenantScopedModel):
         BEGINNER = "beginner", "Beginner"
         INTERMEDIATE = "intermediate", "Intermediate"
         ADVANCED = "advanced", "Advanced"
+        EXPERT = "expert", "Expert"
 
     class VerificationState(models.TextChoices):
         CLAIMED = "claimed", "Student Claimed"

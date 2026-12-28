@@ -393,17 +393,12 @@ class ComprehensiveRbacAndSecurityIsolationTests(TestCase):
             ).status_code,
             status.HTTP_403_FORBIDDEN,
         )
-        # PostgreSQL RLS hides cross-tenant object existence (404); SQLite app RBAC rejects 403
-        expected_cross_obj = (
-            status.HTTP_404_NOT_FOUND
-            if connection.vendor == "postgresql"
-            else status.HTTP_403_FORBIDDEN
-        )
+        # Both PostgreSQL RLS and app-layer institution_id scoping hide cross-tenant object existence (404)
         self.assertEqual(
             self.client.get(
                 f"/api/v1/tenants/institutions/{self.inst_a.id}/evidence/{self.ev_b.id}/"
             ).status_code,
-            expected_cross_obj,
+            status.HTTP_404_NOT_FOUND,
         )
         # TPO cannot impersonate student actions or assign memberships
         self.assertEqual(
